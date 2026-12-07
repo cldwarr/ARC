@@ -29,10 +29,12 @@ use arc_platform_windows::shell::{self, ShellTarget};
 use arc_platform_windows::shell_events::{ShellEvent, ShellEvents};
 use arc_platform_windows::taskbar as win;
 use arc_platform_windows::worker::ComApartment;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 use crate::dock;
+use crate::guard::{self, Guard};
 use crate::state::AppState;
+use crate::system::SystemService;
 
 /// Queue between the hook thread and the taskbar thread (ADR-0006).
 const QUEUE_CAPACITY: usize = 1024;
@@ -73,6 +75,7 @@ impl TaskbarService {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let overflow = Arc::new(AtomicBool::new(false));
 
+        let app_for_sink = app.clone();
         let thread = {
             let shared = Arc::clone(&shared);
             let overflow = Arc::clone(&overflow);
@@ -82,7 +85,48 @@ impl TaskbarService {
         };
 
         let sink_tx = tx.clone();
+        let sink_app = app_for_sink;
         let events = ShellEvents::start(Box::new(move |event| {
+            // Not about windows: ARC Guard, Explorer restarts, power. Runs on
+            // the hook thread, so it only posts work, except at session end.
+            match event {
+                ShellEvent::Changed(h) => {
+                    if let Some(guard) = sink_app.try_state::<Arc<Guard>>() {
+                        guard.on_window_shown(h);
+                    }
+                }
+                ShellEvent::TaskbarCreated => {
+                    let app = sink_app.clone();
+                    let _ = sink_app.run_on_main_thread(move || {
+                        tracing::info!("Explorer recreated the taskbar");
+                        app.state::<Arc<Guard>>().on_taskbar_created();
+                        dock::on_explorer_restart(&app);
+                        guard::emit_status(&app);
+                    });
+                    return true;
+                }
+                ShellEvent::RecoveryHotkey => {
+                    let app = sink_app.clone();
+                    let _ =
+                        sink_app.run_on_main_thread(move || guard::restore_standard_taskbar(&app));
+                    return true;
+                }
+                ShellEvent::EndSession => {
+                    // The process may end as soon as this returns.
+                    tracing::info!("session ending; restoring the Windows taskbar");
+                    if let Some(guard) = sink_app.try_state::<Arc<Guard>>() {
+                        guard.restore();
+                    }
+                    return true;
+                }
+                ShellEvent::PowerChanged => {
+                    if let Some(system) = sink_app.try_state::<SystemService>() {
+                        system.refresh();
+                    }
+                    return true;
+                }
+                ShellEvent::Destroyed(_) | ShellEvent::Foreground(_) | ShellEvent::Flash(_) => {}
+            }
             match sink_tx.try_send(Input::Shell(event)) {
                 Ok(()) => true,
                 Err(TrySendError::Full(_)) => {
@@ -389,9 +433,7 @@ impl Worker {
         shared.snapshot = next;
         drop(shared);
 
-        if let Err(err) = self.app.emit_to(dock::LABEL, events::TASKBAR_DELTA, &delta) {
-            tracing::debug!(error = %err, "taskbar delta not delivered");
-        }
+        dock::emit_to_docks(&self.app, events::TASKBAR_DELTA, &delta);
     }
 }
 
@@ -449,7 +491,14 @@ fn run(app: AppHandle, rx: Receiver<Input>, shared: Arc<Mutex<Shared>>, overflow
                 }
                 Input::Shell(ShellEvent::Foreground(h)) => foreground = Some(Some(h)),
                 Input::Shell(ShellEvent::Flash(h)) => flashes.push(h),
-                Input::Refresh => {}
+                // Handled on the hook thread (see `TaskbarService::start`).
+                Input::Shell(
+                    ShellEvent::TaskbarCreated
+                    | ShellEvent::RecoveryHotkey
+                    | ShellEvent::EndSession
+                    | ShellEvent::PowerChanged,
+                )
+                | Input::Refresh => {}
             }
         }
         changed.sort_unstable_by_key(|h| h.0);

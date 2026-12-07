@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_RoamingAppData, KF_FLAG_DEFAULT,
+    SHGetKnownFolderPath,
 };
 use windows::core::GUID;
 
@@ -19,6 +20,11 @@ pub fn roaming_app_data() -> Result<PathBuf, PlatformError> {
 /// `%LOCALAPPDATA%` — machine-local data (logs, caches).
 pub fn local_app_data() -> Result<PathBuf, PlatformError> {
     known_folder(&FOLDERID_LocalAppData)
+}
+
+/// The current user's Start menu programs folder.
+pub fn start_menu_programs() -> Result<PathBuf, PlatformError> {
+    known_folder(&FOLDERID_Programs)
 }
 
 fn known_folder(id: &GUID) -> Result<PathBuf, PlatformError> {

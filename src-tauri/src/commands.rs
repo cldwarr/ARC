@@ -18,6 +18,8 @@ use crate::state::AppState;
 use crate::taskbar::TaskbarService;
 use crate::{dock, studio};
 
+pub mod system;
+
 /// Longest frontend log message accepted; longer ones are truncated.
 const MAX_FRONTEND_LOG_CHARS: usize = 2_000;
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(15);
@@ -95,7 +97,7 @@ pub fn dock_set_layout(
     window: WebviewWindow,
     app: AppHandle,
 ) -> Result<(), IpcError> {
-    if window.label() != dock::LABEL {
+    if !dock::is_dock_label(window.label()) {
         return Err(IpcError::new(
             ErrorCode::InvalidInput,
             "only ARC Dock can set its layout",
@@ -103,7 +105,7 @@ pub fn dock_set_layout(
     }
     arc_core::layout::validate_layout(&layout)
         .map_err(|e| IpcError::new(ErrorCode::InvalidInput, e.to_string()))?;
-    dock::apply_layout(&app, layout).map_err(|e| {
+    dock::apply_layout(&app, window.label(), layout).map_err(|e| {
         tracing::error!(error = %e, "failed to apply ARC Dock layout");
         internal(e)
     })
@@ -139,7 +141,7 @@ pub fn log_from_frontend(level: LogLevel, message: String, window: tauri::Window
 // ---- taskbar (Phase 4) ---------------------------------------------------
 
 fn require_dock(window: &WebviewWindow) -> Result<(), IpcError> {
-    if window.label() == dock::LABEL {
+    if dock::is_dock_label(window.label()) {
         Ok(())
     } else {
         Err(IpcError::new(
@@ -400,7 +402,7 @@ pub fn dock_menu_focus(
 ) -> Result<(), IpcError> {
     require_dock(&window)?;
     if open {
-        dock::take_focus(&app).map_err(|e| {
+        dock::take_focus(&app, window.label()).map_err(|e| {
             tracing::warn!(error = %e, "ARC Dock could not take focus for its menu");
             internal(e)
         })

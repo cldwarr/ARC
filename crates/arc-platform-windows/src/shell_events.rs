@@ -8,14 +8,23 @@
 //! the consumer, never inside a hook callback.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::{
+    HPOWERNOTIFY, RegisterPowerSettingNotification, UnregisterPowerSettingNotification,
+};
+use windows::Win32::System::SystemServices::{
+    GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING,
+};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow,
     DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
@@ -25,6 +34,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, TranslateMessage,
     WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT, WNDCLASSW,
     WS_EX_TOOLWINDOW, WS_POPUP,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DEVICE_NOTIFY_WINDOW_HANDLE, PBT_APMPOWERSTATUSCHANGE, PBT_POWERSETTINGCHANGE, WM_ENDSESSION,
+    WM_HOTKEY, WM_POWERBROADCAST,
 };
 use windows::core::w;
 
@@ -42,6 +55,29 @@ pub enum ShellEvent {
     Foreground(RawHwnd),
     /// The window asked for attention (`FlashWindowEx`).
     Flash(RawHwnd),
+    /// Explorer (re)created the taskbar (`TaskbarCreated`), e.g. after a restart.
+    TaskbarCreated,
+    /// The user pressed the ARC Guard recovery hotkey ([`RECOVERY_HOTKEY`]).
+    RecoveryHotkey,
+    /// The session is ending (log off, restart, shut down). Delivered from
+    /// `WM_ENDSESSION`; the process may be terminated right after the sink
+    /// returns, so the sink must finish its work synchronously.
+    EndSession,
+    /// AC/battery state or the battery charge changed.
+    PowerChanged,
+}
+
+/// The ARC Guard recovery hotkey, as shown to the user.
+pub const RECOVERY_HOTKEY: &str = "Ctrl+Alt+Shift+T";
+const RECOVERY_HOTKEY_ID: i32 = 0x4152; // "AR"
+const VK_T: u32 = 0x54;
+
+static HOTKEY_REGISTERED: AtomicBool = AtomicBool::new(false);
+static TASKBAR_CREATED_MESSAGE: AtomicU32 = AtomicU32::new(0);
+
+/// Whether [`RECOVERY_HOTKEY`] is registered (another app may own it).
+pub fn recovery_hotkey_registered() -> bool {
+    HOTKEY_REGISTERED.load(Ordering::Relaxed)
 }
 
 /// Receives events on the hook thread. Must return quickly; returning
@@ -106,6 +142,32 @@ unsafe extern "system" fn shell_hook_proc(
             _ => {}
         }
         return LRESULT(0);
+    }
+    let created_msg = TASKBAR_CREATED_MESSAGE.load(Ordering::Relaxed);
+    if created_msg != 0 && msg == created_msg {
+        deliver(ShellEvent::TaskbarCreated);
+        return LRESULT(0);
+    }
+    match msg {
+        WM_HOTKEY if wparam.0 == RECOVERY_HOTKEY_ID as usize => {
+            deliver(ShellEvent::RecoveryHotkey);
+            return LRESULT(0);
+        }
+        // wParam is TRUE when the session really ends.
+        WM_ENDSESSION if wparam.0 != 0 => {
+            deliver(ShellEvent::EndSession);
+            return LRESULT(0);
+        }
+        WM_POWERBROADCAST
+            if matches!(
+                wparam.0 as u32,
+                PBT_APMPOWERSTATUSCHANGE | PBT_POWERSETTINGCHANGE
+            ) =>
+        {
+            deliver(ShellEvent::PowerChanged);
+            return LRESULT(1);
+        }
+        _ => {}
     }
     // SAFETY: default handling for every other message.
     unsafe { DefWindowProcW(h, msg, wparam, lparam) }
@@ -212,10 +274,9 @@ fn run(sink: EventSink, ready: mpsc::Sender<u32>) {
         for hook in hooks {
             let _ = UnhookWinEvent(hook);
         }
-        if let Some(window) = shell_window {
-            let _ = DeregisterShellHookWindow(window);
-            let _ = DestroyWindow(window);
-        }
+    }
+    if let Some(window) = shell_window {
+        window.destroy();
     }
     SINK.with(|slot| slot.borrow_mut().take());
     tracing::info!("arc-shell-events stopped");
@@ -223,7 +284,7 @@ fn run(sink: EventSink, ready: mpsc::Sender<u32>) {
 
 /// A hidden window registered for shell hook messages (window created,
 /// destroyed, activated, flashing). Never shown.
-fn create_shell_hook_window() -> Option<HWND> {
+fn create_shell_hook_window() -> Option<HookWindow> {
     // SAFETY: class registration and window creation with static strings; the
     // window procedure is a plain function valid for the program's lifetime.
     unsafe {
@@ -257,7 +318,59 @@ fn create_shell_hook_window() -> Option<HWND> {
         if !RegisterShellHookWindow(window).as_bool() {
             tracing::warn!("RegisterShellHookWindow failed; flashing windows will not be shown");
         }
-        Some(window)
+        TASKBAR_CREATED_MESSAGE.store(
+            crate::native_taskbar::taskbar_created_message(),
+            Ordering::Relaxed,
+        );
+
+        let hotkey = RegisterHotKey(
+            Some(window),
+            RECOVERY_HOTKEY_ID,
+            MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            VK_T,
+        );
+        HOTKEY_REGISTERED.store(hotkey.is_ok(), Ordering::Relaxed);
+        if let Err(err) = hotkey {
+            tracing::warn!(error = %err, hotkey = RECOVERY_HOTKEY, "recovery hotkey is not available");
+        }
+
+        // AC/battery switches are broadcast to top-level windows; the charge
+        // level needs an explicit subscription.
+        let power = [GUID_BATTERY_PERCENTAGE_REMAINING, GUID_ACDC_POWER_SOURCE]
+            .iter()
+            .filter_map(|guid| {
+                RegisterPowerSettingNotification(
+                    HANDLE(window.0),
+                    guid,
+                    DEVICE_NOTIFY_WINDOW_HANDLE,
+                )
+                .ok()
+            })
+            .collect();
+        Some(HookWindow { window, power })
+    }
+}
+
+/// The hidden window and the registrations made on it.
+struct HookWindow {
+    window: HWND,
+    power: Vec<HPOWERNOTIFY>,
+}
+
+impl HookWindow {
+    /// Undoes every registration; called on the thread that made them.
+    fn destroy(self) {
+        // SAFETY: all handles were created on this thread for this window.
+        unsafe {
+            if HOTKEY_REGISTERED.swap(false, Ordering::Relaxed) {
+                let _ = UnregisterHotKey(Some(self.window), RECOVERY_HOTKEY_ID);
+            }
+            for handle in self.power {
+                let _ = UnregisterPowerSettingNotification(handle);
+            }
+            let _ = DeregisterShellHookWindow(self.window);
+            let _ = DestroyWindow(self.window);
+        }
     }
 }
 

@@ -6,18 +6,25 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AppInfo } from "@contracts/AppInfo";
 import type { ArcConfig } from "@contracts/ArcConfig";
+import type { DockDisplays } from "@contracts/DockDisplays";
 import type { DockLayout } from "@contracts/DockLayout";
 import type { DockState } from "@contracts/DockState";
+import type { GuardStatus } from "@contracts/GuardStatus";
 import type { IpcError } from "@contracts/IpcError";
 import type { TaskbarDelta } from "@contracts/TaskbarDelta";
 import type { TaskbarSnapshot } from "@contracts/TaskbarSnapshot";
 import type { LogLevel } from "@contracts/LogLevel";
+import type { ReplacementLevel } from "@contracts/ReplacementLevel";
+import type { SystemStatus } from "@contracts/SystemStatus";
+import type { SystemSurface } from "@contracts/SystemSurface";
 import type { ThemePreference } from "@contracts/ThemePreference";
 
 /** Mirrors `arc_contracts::events`. */
 export const Events = {
   configChanged: "arc://config/changed",
   taskbarDelta: "arc://taskbar/delta",
+  guardStatus: "arc://guard/status",
+  systemStatus: "arc://system/status",
 } as const;
 
 export class ArcIpcError extends Error {
@@ -64,6 +71,20 @@ export const arc = {
   dockReorderPins: (ids: string[]) => call<ArcConfig>("dock_reorder_pins", { ids }),
   dockMenuFocus: (open: boolean, restore: boolean) =>
     call<void>("dock_menu_focus", { open, restore }),
+  getGuardStatus: () => call<GuardStatus>("get_guard_status"),
+  setReplacementLevel: (level: ReplacementLevel, consent: boolean) =>
+    call<GuardStatus>("set_replacement_level", { level, consent }),
+  setSafeMode: (enabled: boolean) => call<GuardStatus>("set_safe_mode", { enabled }),
+  restoreWindowsTaskbar: () => call<GuardStatus>("restore_windows_taskbar"),
+  setDockDisplays: (displays: DockDisplays) => call<ArcConfig>("set_dock_displays", { displays }),
+  setDockReserveSpace: (enabled: boolean) =>
+    call<ArcConfig>("set_dock_reserve_space", { enabled }),
+  getAutostart: () => call<boolean>("get_autostart"),
+  setAutostart: (enabled: boolean) => call<boolean>("set_autostart", { enabled }),
+  getSystemStatus: () => call<SystemStatus>("get_system_status"),
+  systemSetVolume: (percent: number) => call<void>("system_set_volume", { percent }),
+  systemSetMuted: (muted: boolean) => call<void>("system_set_muted", { muted }),
+  openSystemSurface: (surface: SystemSurface) => call<void>("open_system_surface", { surface }),
   log: (level: LogLevel, message: string) =>
     call<void>("log_from_frontend", { level, message }).catch(() => {
       // Logging must never throw into callers.
@@ -72,6 +93,10 @@ export const arc = {
     listen<ArcConfig>(Events.configChanged, (event) => handler(event.payload)),
   onTaskbarDelta: (handler: (delta: TaskbarDelta) => void): Promise<UnlistenFn> =>
     listen<TaskbarDelta>(Events.taskbarDelta, (event) => handler(event.payload)),
+  onGuardStatus: (handler: (status: GuardStatus) => void): Promise<UnlistenFn> =>
+    listen<GuardStatus>(Events.guardStatus, (event) => handler(event.payload)),
+  onSystemStatus: (handler: (status: SystemStatus) => void): Promise<UnlistenFn> =>
+    listen<SystemStatus>(Events.systemStatus, (event) => handler(event.payload)),
 };
 
 /** Forwards uncaught frontend errors to the ARC log file. */

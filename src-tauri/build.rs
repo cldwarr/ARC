@@ -21,6 +21,18 @@ fn main() {
             "dock_unpin",
             "dock_reorder_pins",
             "dock_menu_focus",
+            "get_guard_status",
+            "set_replacement_level",
+            "set_safe_mode",
+            "restore_windows_taskbar",
+            "set_dock_displays",
+            "set_dock_reserve_space",
+            "get_autostart",
+            "set_autostart",
+            "get_system_status",
+            "system_set_volume",
+            "system_set_muted",
+            "open_system_surface",
         ]),
     ))
     .expect("failed to run tauri-build");

@@ -111,6 +111,8 @@
   --arc-dock-cell-size: max(var(--arc-dock-cell), calc(var(--arc-dock-icon) + var(--spacing-sm)));
   --arc-dock-item-radius: var(--rounded-md);
   --arc-dock-separator-height: 24px;
+  /* ARC Tray glyphs: smaller than app icons, like system text (E7). */
+  --arc-dock-sys-glyph: 18px;
   /* Transparent, click-through room around the Dock for tooltips (ADR-0008). */
   --arc-dock-headroom: 48px;
   --arc-dock-overhang: 96px;

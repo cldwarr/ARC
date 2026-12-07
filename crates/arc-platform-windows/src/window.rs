@@ -197,39 +197,45 @@ fn size_of_u32<T>() -> u32 {
     u32::try_from(std::mem::size_of::<T>()).unwrap_or(u32::MAX)
 }
 
-/// Why the display configuration may have changed.
+/// What Windows told a watched window (display changes and app-bar
+/// notifications).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisplayChange {
+pub enum WindowNotice {
     /// Resolution or monitor topology changed (`WM_DISPLAYCHANGE`).
     Topology,
     /// The work area changed, e.g. the taskbar moved or auto-hide toggled.
     WorkArea,
     /// The window's monitor DPI changed (`WM_DPICHANGED`).
     Dpi,
+    /// Another app bar moved or changed state (`ABN_POSCHANGED`, `ABN_STATECHANGE`).
+    AppBarChanged,
+    /// A full-screen app opened (`true`) or closed (`false`) (`ABN_FULLSCREENAPP`).
+    FullScreen(bool),
 }
 
-type DisplayCallback = Box<dyn Fn(DisplayChange) + Send + Sync + 'static>;
+type NoticeCallback = Box<dyn Fn(WindowNotice) + Send + Sync + 'static>;
 
 const SUBCLASS_ID: usize = 0x4152_4344; // "ARCD"
 
-/// Calls `callback` when Windows reports display changes to `raw`.
+/// Calls `callback` when Windows reports display changes or app-bar
+/// notifications (see [`crate::appbar`]) to `raw`.
 /// Event-driven: these messages are broadcast to top-level windows, so no
 /// polling is needed. The callback runs on the window's thread inside the
 /// window procedure: it must be quick and must not re-enter the window
 /// synchronously (post work instead). The subscription ends when the window
 /// is destroyed.
-pub fn watch_display_changes(
+pub fn watch_window(
     raw: RawHwnd,
-    callback: impl Fn(DisplayChange) + Send + Sync + 'static,
+    callback: impl Fn(WindowNotice) + Send + Sync + 'static,
 ) -> Result<(), PlatformError> {
-    let boxed: Box<DisplayCallback> = Box::new(Box::new(callback));
+    let boxed: Box<NoticeCallback> = Box::new(Box::new(callback));
     let data = Box::into_raw(boxed);
-    // SAFETY: `data` is a leaked Box that `display_subclass_proc` reclaims
+    // SAFETY: `data` is a leaked Box that `notice_subclass_proc` reclaims
     // exactly once on WM_NCDESTROY (or here if registration fails).
     unsafe {
         if SetWindowSubclass(
             hwnd(raw),
-            Some(display_subclass_proc),
+            Some(notice_subclass_proc),
             SUBCLASS_ID,
             data as usize,
         )
@@ -243,7 +249,7 @@ pub fn watch_display_changes(
     }
 }
 
-unsafe extern "system" fn display_subclass_proc(
+unsafe extern "system" fn notice_subclass_proc(
     h: HWND,
     msg: u32,
     wparam: WPARAM,
@@ -251,11 +257,18 @@ unsafe extern "system" fn display_subclass_proc(
     id: usize,
     data: usize,
 ) -> LRESULT {
-    let callback = data as *const DisplayCallback;
+    let callback = data as *const NoticeCallback;
     let change = match msg {
-        WM_DISPLAYCHANGE => Some(DisplayChange::Topology),
-        WM_SETTINGCHANGE if wparam.0 == SPI_SETWORKAREA.0 as usize => Some(DisplayChange::WorkArea),
-        WM_DPICHANGED => Some(DisplayChange::Dpi),
+        WM_DISPLAYCHANGE => Some(WindowNotice::Topology),
+        WM_SETTINGCHANGE if wparam.0 == SPI_SETWORKAREA.0 as usize => Some(WindowNotice::WorkArea),
+        WM_DPICHANGED => Some(WindowNotice::Dpi),
+        crate::appbar::CALLBACK_MESSAGE => match wparam.0 {
+            crate::appbar::ABN_FULLSCREENAPP => Some(WindowNotice::FullScreen(lparam.0 != 0)),
+            crate::appbar::ABN_POSCHANGED | crate::appbar::ABN_STATECHANGE => {
+                Some(WindowNotice::AppBarChanged)
+            }
+            _ => None,
+        },
         _ => None,
     };
     if let Some(change) = change {
@@ -267,10 +280,13 @@ unsafe extern "system" fn display_subclass_proc(
         }
     }
     if msg == WM_NCDESTROY {
+        // An app bar must be removed before its window goes away, or the
+        // shell may keep its reserved space.
+        crate::appbar::remove(RawHwnd(h.0 as isize));
         // SAFETY: last message for this window; reclaim the Box exactly once.
         unsafe {
-            let _ = RemoveWindowSubclass(h, Some(display_subclass_proc), id);
-            drop(Box::from_raw(data as *mut DisplayCallback));
+            let _ = RemoveWindowSubclass(h, Some(notice_subclass_proc), id);
+            drop(Box::from_raw(data as *mut NoticeCallback));
         }
     }
     // SAFETY: forwarding the unchanged message to the next procedure.

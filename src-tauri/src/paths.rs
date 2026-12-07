@@ -11,6 +11,8 @@ pub struct ArcPaths {
     pub config_file: PathBuf,
     /// `%LOCALAPPDATA%\ARC\logs`
     pub log_dir: PathBuf,
+    /// `%LOCALAPPDATA%\ARC\guard.json` (ARC Guard, ADR-0005)
+    pub guard_file: PathBuf,
 }
 
 impl ArcPaths {
@@ -28,5 +30,6 @@ pub fn resolve() -> Result<ArcPaths, PlatformError> {
     Ok(ArcPaths {
         config_file: roaming.join("config.json"),
         log_dir: local.join("logs"),
+        guard_file: local.join("guard.json"),
     })
 }

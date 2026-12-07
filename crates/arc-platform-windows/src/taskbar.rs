@@ -21,10 +21,10 @@ use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyS
 use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
-    SC_CLOSE, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindowAsync, WM_SYSCOMMAND,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, SC_CLOSE, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow,
+    ShowWindowAsync, WM_SYSCOMMAND, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, HSTRING, PWSTR, w};
 
@@ -88,6 +88,19 @@ pub fn enumerate() -> Vec<RawHwnd> {
 pub fn exists(raw: RawHwnd) -> bool {
     // SAFETY: IsWindow accepts any value.
     unsafe { IsWindow(Some(hwnd(raw))).as_bool() }
+}
+
+/// The window's rectangle in screen pixels.
+pub fn rect(raw: RawHwnd) -> Option<crate::PxRect> {
+    let mut r = windows::Win32::Foundation::RECT::default();
+    // SAFETY: `r` is a valid out pointer; stale handles just fail.
+    unsafe { GetWindowRect(hwnd(raw), &mut r) }.ok()?;
+    Some(crate::PxRect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    })
 }
 
 fn ex_style(h: HWND) -> u32 {

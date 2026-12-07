@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "studio",
-  "description": "ARC Studio window: diagnostics and settings.",
+  "description": "ARC Studio window: diagnostics and settings, including ARC Guard (Windows taskbar level, Safe Mode), Dock monitors and autostart.",
   "windows": ["studio"],
   "permissions": [
     "core:default",
@@ -10,6 +10,14 @@
     "allow-set-theme",
     "allow-set-dock-enabled",
     "allow-get-dock-state",
-    "allow-log-from-frontend"
+    "allow-log-from-frontend",
+    "allow-get-guard-status",
+    "allow-set-replacement-level",
+    "allow-set-safe-mode",
+    "allow-restore-windows-taskbar",
+    "allow-set-dock-displays",
+    "allow-set-dock-reserve-space",
+    "allow-get-autostart",
+    "allow-set-autostart"
   ]
 }

@@ -5,6 +5,7 @@
 //! any operating system.
 
 pub mod config;
+pub mod guard;
 pub mod layout;
 pub mod os;
 pub mod taskbar;

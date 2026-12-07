@@ -13,15 +13,20 @@ mod app;
 mod config;
 mod dock;
 mod error;
+mod system;
 mod taskbar;
 
 pub use app::{AppInfo, LogLevel, OsFamily, OsInfo, RuntimePaths};
 pub use config::{
-    AppearanceConfig, ArcConfig, CONFIG_SCHEMA_VERSION, DockAlignment, DockConfig, LaunchTarget,
-    PinnedApp, ReplacementLevel, TaskbarConfig, ThemePreference,
+    AppearanceConfig, ArcConfig, CONFIG_SCHEMA_VERSION, DockAlignment, DockConfig, DockDisplays,
+    LaunchTarget, PinnedApp, ReplacementLevel, TaskbarConfig, ThemePreference,
 };
 pub use dock::{DockLayout, DockOverlay, DockPinnedItem, DockState, RectDip};
 pub use error::{ErrorCode, IpcError};
+pub use system::{
+    BatteryStatus, GuardStatus, NetworkConnectivity, NetworkKind, NetworkStatus, SystemStatus,
+    SystemSurface, VolumeStatus,
+};
 pub use taskbar::{TaskbarDelta, TaskbarItem, TaskbarSnapshot, TaskbarWindow, WindowId};
 
 /// Names of backend → frontend events. Kept here so both sides agree on them.
@@ -30,4 +35,9 @@ pub mod events {
     pub const CONFIG_CHANGED: &str = "arc://config/changed";
     /// Emitted to ARC Dock when the taskbar changed; payload: [`crate::TaskbarDelta`].
     pub const TASKBAR_DELTA: &str = "arc://taskbar/delta";
+    /// Emitted when ARC Guard's state changed; payload: [`crate::GuardStatus`].
+    pub const GUARD_STATUS: &str = "arc://guard/status";
+    /// Emitted to ARC Dock when volume, network or battery changed;
+    /// payload: [`crate::SystemStatus`].
+    pub const SYSTEM_STATUS: &str = "arc://system/status";
 }

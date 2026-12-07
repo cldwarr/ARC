@@ -7,17 +7,25 @@
 #![allow(unsafe_code)]
 
 #[cfg(windows)]
+pub mod appbar;
+#[cfg(windows)]
 pub mod display;
 #[cfg(windows)]
 pub mod input;
 #[cfg(windows)]
 pub mod known_folders;
 #[cfg(windows)]
+pub mod native_taskbar;
+#[cfg(windows)]
 pub mod os_version;
 #[cfg(windows)]
 pub mod shell;
 #[cfg(windows)]
 pub mod shell_events;
+#[cfg(windows)]
+pub mod startup;
+#[cfg(windows)]
+pub mod system_status;
 #[cfg(windows)]
 pub mod taskbar;
 #[cfg(windows)]

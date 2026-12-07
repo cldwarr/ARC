@@ -14,6 +14,8 @@ import type { DockLayout } from "@contracts/DockLayout";
 import type { DockOverlay } from "@contracts/DockOverlay";
 import type { DockState } from "@contracts/DockState";
 import type { RectDip } from "@contracts/RectDip";
+import type { SystemStatus } from "@contracts/SystemStatus";
+import type { SystemSurface } from "@contracts/SystemSurface";
 import type { TaskbarDelta } from "@contracts/TaskbarDelta";
 import type { TaskbarItem } from "@contracts/TaskbarItem";
 import type { TaskbarSnapshot } from "@contracts/TaskbarSnapshot";
@@ -22,6 +24,16 @@ import { arc, forwardErrorsToLog } from "../services/ipc";
 import { applyReducedMotion, applyTheme } from "../services/theme";
 import { formatClock, startClock } from "./clock";
 import { type DockMetrics, computeLayout, placeAbove, placeTooltip, sameLayout } from "./geometry";
+import {
+  batteryFill,
+  batteryLabel,
+  batteryLow,
+  networkGlyph,
+  networkLabel,
+  volumeGlyph,
+  volumeLabel,
+  wheelVolume,
+} from "./system";
 import { applyDelta, indicatorState, itemLabel, needsAttention } from "./taskbar";
 
 const ICON_ORIGIN = "http://arc-icon.localhost";
@@ -37,7 +49,7 @@ function element<T extends HTMLElement>(selector: string): T {
 const dock = element<HTMLElement>(".dock");
 const appList = element<HTMLElement>(".dock-apps");
 const startButton = element<HTMLButtonElement>(".dock-start");
-const clock = element<HTMLElement>(".dock-clock");
+const clock = element<HTMLButtonElement>(".dock-clock");
 const clockTime = element<HTMLElement>(".dock-clock-time");
 const clockDate = element<HTMLElement>(".dock-clock-date");
 const tooltip = element<HTMLElement>("#dock-tooltip");
@@ -487,6 +499,85 @@ appList.addEventListener("pointerup", (event) => {
 appList.addEventListener("pointercancel", () => finishDrag(false));
 window.addEventListener("blur", () => finishDrag(false));
 
+// ---- ARC Tray: system indicators (variant A) -------------------------------
+
+const trayButton = element<HTMLButtonElement>(".dock-tray");
+const statusButton = element<HTMLButtonElement>(".dock-status");
+const networkPart = element<HTMLElement>(".sys-network");
+const volumePart = element<HTMLElement>(".sys-volume");
+const batteryPart = element<HTMLElement>(".sys-battery");
+const batteryFillRect = document.querySelector<SVGRectElement>(".sys-battery .b-fill");
+/** Inner width of the battery outline, in glyph units (see dock.html). */
+const BATTERY_FILL_WIDTH = 11;
+
+let system: SystemStatus | null = null;
+
+function setPartLabel(part: HTMLElement, label: string): void {
+  if (part.dataset["tooltip"] === label) return;
+  part.dataset["tooltip"] = label;
+  if (tooltipAnchor === part) showTooltip(part);
+}
+
+function renderSystem(next: SystemStatus): void {
+  system = next;
+  const network = networkLabel(next.network);
+  networkPart.dataset["glyph"] = networkGlyph(next.network);
+  networkPart.dataset["limited"] = String(next.network.connectivity === "local");
+  setPartLabel(networkPart, network);
+
+  const volume = volumeLabel(next.volume);
+  volumePart.dataset["glyph"] = volumeGlyph(next.volume);
+  setPartLabel(volumePart, volume);
+
+  const labels = [network, volume];
+  if (next.battery) {
+    const battery = batteryLabel(next.battery);
+    batteryPart.hidden = false;
+    batteryPart.dataset["charging"] = String(next.battery.charging);
+    batteryPart.dataset["low"] = String(batteryLow(next.battery));
+    batteryFillRect?.setAttribute("width", (BATTERY_FILL_WIDTH * batteryFill(next.battery)).toFixed(2));
+    setPartLabel(batteryPart, battery);
+    labels.push(battery);
+  } else {
+    batteryPart.hidden = true;
+  }
+  statusButton.setAttribute("aria-label", `Быстрые настройки. ${labels.join(". ")}`);
+}
+
+function openSurface(button: HTMLElement, surface: SystemSurface): void {
+  hideTooltip();
+  arc.openSystemSurface(surface).catch(() => flashFailure(button));
+}
+
+function bindSystem(): void {
+  bindTooltip(trayButton);
+  for (const part of [networkPart, volumePart, batteryPart]) bindTooltip(part);
+  trayButton.addEventListener("click", () => openSurface(trayButton, "tray"));
+  statusButton.addEventListener("click", () => openSurface(statusButton, "quickSettings"));
+  clock.addEventListener("click", () => openSurface(clock, "notifications"));
+  // Middle click toggles mute, the wheel changes the volume (Windows tray behaviour).
+  statusButton.addEventListener("auxclick", (event) => {
+    if (event.button !== 1 || !system?.volume) return;
+    event.preventDefault();
+    arc.systemSetMuted(!system.volume.muted).catch(() => flashFailure(statusButton));
+  });
+  statusButton.addEventListener(
+    "wheel",
+    (event) => {
+      const volume = system?.volume;
+      if (!system || !volume) return;
+      event.preventDefault();
+      const percent = wheelVolume(volume.percent, event.deltaY, event.deltaMode);
+      if (percent === volume.percent && !volume.muted) return;
+      // Optimistic: the Core Audio callback confirms it a moment later.
+      renderSystem({ ...system, volume: { percent, muted: false } });
+      if (volume.muted) void arc.systemSetMuted(false).catch(() => undefined);
+      arc.systemSetVolume(percent).catch(() => flashFailure(statusButton));
+    },
+    { passive: false },
+  );
+}
+
 // ---- appearance -----------------------------------------------------------
 
 let stopFollowingTheme = (): void => {};
@@ -517,6 +608,7 @@ async function main(): Promise<void> {
   });
   bindTooltip(startButton);
   bindTooltip(clock);
+  bindSystem();
 
   startClock((now) => {
     const text = formatClock(now);
@@ -538,9 +630,16 @@ async function main(): Promise<void> {
       .catch((e: unknown) => void arc.log("error", `get_dock_state failed: ${String(e)}`));
   });
 
-  const [config, state] = await Promise.all([arc.getConfig(), arc.getDockState()]);
+  await arc.onSystemStatus(renderSystem);
+
+  const [config, state, status] = await Promise.all([
+    arc.getConfig(),
+    arc.getDockState(),
+    arc.getSystemStatus(),
+  ]);
   applyAppearance(config);
   applyDockState(state);
+  renderSystem(status);
   await resync();
 
   // Re-request icons at the new pixel density when the DPI changes.

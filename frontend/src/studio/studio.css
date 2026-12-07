@@ -124,3 +124,109 @@
   border: 1px solid var(--arc-hairline);
   font-size: var(--type-caption-size);
 }
+
+/* A setting inside a card: title, control, note. */
+.setting {
+  display: grid;
+  gap: var(--spacing-xs);
+}
+
+.setting-title {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-strong-weight);
+  letter-spacing: var(--type-caption-tracking);
+}
+
+.chip:disabled {
+  cursor: default;
+  color: var(--text-tertiary);
+}
+
+.chip:disabled:hover {
+  background: var(--surface-raised);
+}
+
+.status-line {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-strong-weight);
+  letter-spacing: var(--type-caption-tracking);
+}
+
+.notice {
+  border-radius: var(--rounded-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--arc-hairline);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  letter-spacing: var(--type-caption-tracking);
+}
+
+/* Single accent rule: a warning is marked by weight and the accent edge only. */
+.notice-warn {
+  border-left: var(--arc-focus-ring-width) solid var(--accent);
+  font-weight: var(--type-caption-strong-weight);
+}
+
+.consent {
+  display: grid;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  border-radius: var(--rounded-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--arc-hairline);
+}
+
+.consent-text {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  letter-spacing: var(--type-caption-tracking);
+  color: var(--text-secondary);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+/* button-primary / button-secondary-pill (DESIGN-apple.md) */
+.button {
+  min-height: var(--arc-hit-min);
+  padding: 11px 22px;
+  border-radius: var(--rounded-pill);
+  font-size: var(--type-caption-size);
+  letter-spacing: var(--type-caption-tracking);
+  cursor: pointer;
+  transition: transform var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.button:active {
+  transform: scale(var(--arc-press-scale));
+}
+
+.button-primary {
+  border: 0;
+  background: var(--button-primary-fill);
+  color: var(--button-primary-text);
+}
+
+.button-secondary {
+  border: 1px solid var(--arc-hairline);
+  background: var(--surface-card);
+  color: var(--accent);
+}
+
+.hints {
+  display: grid;
+  gap: var(--spacing-xxs);
+}
+
+.hint-list {
+  margin: 0;
+  padding-left: var(--spacing-lg);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  letter-spacing: var(--type-caption-tracking);
+  color: var(--text-secondary);
+}

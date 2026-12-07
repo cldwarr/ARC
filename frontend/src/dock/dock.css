@@ -110,14 +110,124 @@ body {
   background: var(--arc-hairline);
 }
 
+/* ---- ARC Tray, variant A ------------------------------------------------ */
+.dock-system {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--arc-dock-gap);
+}
+
+.dock-sys,
 .dock-clock {
   flex: none;
-  min-height: var(--arc-dock-cell-size);
+  min-width: var(--arc-hit-min);
+  height: var(--arc-dock-cell-size);
+  border: 0;
+  border-radius: var(--arc-dock-item-radius);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: default;
+  transition:
+    transform var(--arc-dur-fast) var(--arc-ease-standard),
+    background-color var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.dock-sys:hover,
+.dock-clock:hover {
+  background: var(--arc-hover-fill);
+}
+
+.dock-sys:active,
+.dock-clock:active {
+  transform: scale(var(--arc-press-scale));
+}
+
+.dock-sys {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  padding: 0 var(--spacing-xs);
+}
+
+.dock-status {
+  padding: 0 var(--spacing-sm);
+}
+
+.sys-part {
+  display: grid;
+  place-items: center;
+}
+
+.sys-part[hidden] {
+  display: none;
+}
+
+.sys-glyph {
+  width: var(--arc-dock-sys-glyph);
+  height: var(--arc-dock-sys-glyph);
+  pointer-events: none;
+}
+
+.dock-sys.is-failed .sys-glyph {
+  animation: dock-failed var(--arc-dur-slow) var(--arc-ease-standard) 2;
+}
+
+/* Network glyph: one group visible per state. */
+.sys-network g,
+.sys-network .n-slash {
+  display: none;
+}
+
+.sys-network[data-glyph="wifi"] .n-wifi,
+.sys-network[data-glyph="ethernet"] .n-ethernet,
+.sys-network[data-glyph="other"] .n-globe,
+.sys-network[data-glyph="offline"] .n-globe,
+.sys-network[data-glyph="offline"] .n-slash {
+  display: inline;
+}
+
+/* Connected without internet: dimmed, explained by the tooltip (no colour). */
+.sys-network[data-limited="true"] .sys-glyph,
+.sys-network[data-glyph="offline"] .sys-glyph,
+.sys-volume[data-glyph="none"] .sys-glyph {
+  opacity: 0.45;
+}
+
+/* Volume glyph: waves by level, a cross when muted. */
+.sys-volume .v-w1,
+.sys-volume .v-w2,
+.sys-volume .v-w3,
+.sys-volume .v-mute {
+  display: none;
+}
+
+.sys-volume[data-glyph="low"] .v-w1,
+.sys-volume[data-glyph="mid"] :is(.v-w1, .v-w2),
+.sys-volume[data-glyph="high"] :is(.v-w1, .v-w2, .v-w3),
+.sys-volume:is([data-glyph="muted"], [data-glyph="none"]) .v-mute {
+  display: inline;
+}
+
+/* Battery: the bolt cuts through a lighter fill while charging. */
+.sys-battery .b-bolt {
+  display: none;
+}
+
+.sys-battery[data-charging="true"] .b-bolt {
+  display: inline;
+}
+
+.sys-battery[data-charging="true"] .b-fill {
+  opacity: 0.4;
+}
+
+.dock-clock {
   padding: 0 var(--spacing-sm);
   display: grid;
   align-content: center;
   justify-items: center;
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 

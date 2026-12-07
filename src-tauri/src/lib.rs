@@ -5,20 +5,26 @@
 
 mod commands;
 mod dock;
+mod guard;
 mod icons;
 mod logging;
 mod paths;
 mod state;
 mod studio;
+mod system;
 mod taskbar;
 mod tray;
 mod webview;
 
 use arc_contracts::AppInfo;
+use std::sync::Arc;
+
 use arc_core::config::{ConfigStore, LoadSource};
+use arc_core::guard::GuardFile;
 use arc_platform_windows::worker::ShellWorker;
 use tauri::{Manager, RunEvent};
 
+use crate::guard::Guard;
 use crate::state::AppState;
 
 /// Command-line options. Unknown arguments are ignored.
@@ -26,14 +32,22 @@ use crate::state::AppState;
 struct LaunchOptions {
     /// Start without changing the standard Windows taskbar (ARC Guard).
     safe_mode: bool,
+    /// Restore the standard Windows taskbar, switch the configuration back to
+    /// Coexist and exit (Start menu recovery shortcut). Forwarded to a
+    /// running ARC instead when one exists.
+    restore_taskbar: bool,
 }
+
+const RESTORE_TASKBAR_ARG: &str = "--restore-taskbar";
 
 impl LaunchOptions {
     fn parse(args: impl IntoIterator<Item = String>) -> Self {
         let mut options = Self::default();
         for arg in args {
-            if arg == "--safe-mode" {
-                options.safe_mode = true;
+            match arg.as_str() {
+                "--safe-mode" => options.safe_mode = true,
+                RESTORE_TASKBAR_ARG => options.restore_taskbar = true,
+                _ => {}
             }
         }
         options
@@ -86,9 +100,14 @@ pub fn run() {
         // Must be the first plugin: a second launch focuses the running ARC
         // instead of starting another taskbar. The second process exits inside
         // this plugin, before `setup`, so it never touches the configuration.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tracing::info!("second launch detected, focusing ARC Studio");
-            studio::show(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if LaunchOptions::parse(args.into_iter().skip(1)).restore_taskbar {
+                tracing::info!("second launch with {RESTORE_TASKBAR_ARG}");
+                guard::restore_standard_taskbar(app);
+            } else {
+                tracing::info!("second launch detected, focusing ARC Studio");
+                studio::show(app);
+            }
         }))
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
@@ -108,16 +127,43 @@ pub fn run() {
             commands::dock_unpin,
             commands::dock_reorder_pins,
             commands::dock_menu_focus,
+            commands::system::get_guard_status,
+            commands::system::set_replacement_level,
+            commands::system::set_safe_mode,
+            commands::system::restore_windows_taskbar,
+            commands::system::set_dock_displays,
+            commands::system::set_dock_reserve_space,
+            commands::system::get_autostart,
+            commands::system::set_autostart,
+            commands::system::get_system_status,
+            commands::system::system_set_volume,
+            commands::system::system_set_muted,
+            commands::system::open_system_surface,
         ])
         .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::handle)
         .setup(move |app| {
+            // First thing: undo what a crashed session left on the taskbar.
+            let guard = Guard::startup(GuardFile::new(&paths.guard_file), options.safe_mode);
+            guard.install_panic_restore();
+            app.manage(Arc::clone(&guard));
+
             let store = ConfigStore::new(&paths.config_file);
             let (config, first_run) = load_config(&store);
             let shell = ShellWorker::spawn()?;
             app.manage(AppState::new(info, started, config, store, shell));
+
+            if options.restore_taskbar {
+                // Nothing else is started: restore, remember, exit.
+                guard::restore_standard_taskbar(app.handle());
+                app.handle().exit(0);
+                return Ok(());
+            }
+
+            app.manage(system::SystemService::start(app.handle().clone())?);
             app.manage(taskbar::TaskbarService::start(app.handle().clone())?);
             tray::create(app.handle())?;
             dock::sync(app.handle());
+            guard::sync(app.handle());
             // ARC is a taskbar: it starts quietly. ARC Studio opens on the
             // first run only (and on a second launch, see the plugin above).
             if first_run {
@@ -135,7 +181,7 @@ pub fn run() {
         }
     };
 
-    app.run(move |_app, event| match event {
+    app.run(move |app, event| match event {
         // Closing the last window keeps ARC running in the tray; only an
         // explicit exit (tray menu, code = Some) terminates the process.
         RunEvent::ExitRequested {
@@ -143,6 +189,10 @@ pub fn run() {
         } => api.prevent_exit(),
         RunEvent::Exit => {
             tracing::info!("ARC exiting");
+            // The standard taskbar comes back whenever ARC is not running.
+            if let Some(guard) = app.try_state::<Arc<Guard>>() {
+                guard.restore();
+            }
             drop(log_guard.take());
         }
         _ => {}
@@ -193,5 +243,13 @@ mod tests {
         assert!(LaunchOptions::parse(["--safe-mode".to_string()]).safe_mode);
         assert!(!LaunchOptions::parse(["--other".to_string()]).safe_mode);
         assert!(!LaunchOptions::parse(Vec::<String>::new()).safe_mode);
+    }
+
+    #[test]
+    fn restore_taskbar_flag_is_parsed() {
+        let options = LaunchOptions::parse(["--restore-taskbar".to_string()]);
+        assert!(options.restore_taskbar);
+        assert!(!options.safe_mode);
+        assert!(!LaunchOptions::parse(["--safe-mode".to_string()]).restore_taskbar);
     }
 }

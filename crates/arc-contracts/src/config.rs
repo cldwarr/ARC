@@ -65,6 +65,11 @@ pub struct DockConfig {
     pub icon_size: u32,
     /// Pinned applications, in Dock order.
     pub pinned: Vec<PinnedApp>,
+    /// Monitors that show ARC Dock.
+    pub displays: DockDisplays,
+    /// Reserve screen space for the Dock (documented app bar), so maximized
+    /// windows end above it instead of underneath.
+    pub reserve_space: bool,
 }
 
 impl DockConfig {
@@ -81,6 +86,8 @@ impl Default for DockConfig {
             edge_offset: 8,
             icon_size: 32,
             pinned: PinnedApp::defaults(),
+            displays: DockDisplays::Primary,
+            reserve_space: false,
         }
     }
 }
@@ -147,6 +154,19 @@ impl LaunchTarget {
             Self::AppUserModelId { id } => id,
         }
     }
+}
+
+/// Which monitors show ARC Dock. Every Dock shows the same apps, like the
+/// Windows option "show taskbar apps on all taskbars".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DockDisplays {
+    /// Only the primary monitor (the default; one WebView2 window).
+    #[default]
+    Primary,
+    /// Every monitor (one Dock window, and one WebView2 renderer, per monitor).
+    All,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]

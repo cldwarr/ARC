@@ -1,41 +1,79 @@
-//! ARC Dock window (ADR-0008).
+//! ARC Dock windows (ADR-0008), one per monitor that shows a Dock.
 //!
-//! The window is transparent, topmost, non-activating and hidden from
+//! Each window is transparent, topmost, non-activating and hidden from
 //! Alt+Tab. Its size and the hit-testable region come from the frontend's
-//! [`DockLayout`]; its position comes from ARC Core's layout engine. Display
-//! changes reposition it from the last layout — no polling.
+//! [`DockLayout`]; its position comes from ARC Core's layout engine on the
+//! window's monitor. Every Dock is also a documented app bar: it hears about
+//! full-screen apps (and then hides) and, when the user asks, reserves its
+//! strip of the screen. Display changes reposition the Docks — no polling.
 
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
 use arc_contracts::{
-    ArcConfig, DockLayout, DockPinnedItem, DockState, LaunchTarget, ThemePreference,
+    ArcConfig, DockDisplays, DockLayout, DockPinnedItem, DockState, LaunchTarget, ThemePreference,
 };
 use arc_core::layout::{MonitorGeometry, RectPx, place_dock};
+use arc_platform_windows::display::{self, MonitorInfo};
 use arc_platform_windows::shell::{self, ShellTarget};
-use arc_platform_windows::window::{self, Backdrop, RegionShape};
-use arc_platform_windows::{RawHwnd, display};
-use tauri::{AppHandle, Manager, Theme, WebviewUrl, WebviewWindowBuilder};
+use arc_platform_windows::window::{self, Backdrop, RegionShape, WindowNotice};
+use arc_platform_windows::{PxRect, RawHwnd, appbar, taskbar as win};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder};
 
 use crate::state::AppState;
 
-pub const LABEL: &str = "dock";
+/// Every Dock window label starts with this; the rest names the monitor.
+pub const LABEL_PREFIX: &str = "dock-";
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub fn is_dock_label(label: &str) -> bool {
+    label.starts_with(LABEL_PREFIX)
+}
+
+/// `\\.\DISPLAY2` → `dock-display2`.
+fn label_for(device: &str) -> String {
+    let name: String = device
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    format!("{LABEL_PREFIX}{name}")
+}
+
+/// One Dock window.
+#[derive(Debug)]
+struct DockWindow {
+    hwnd: RawHwnd,
+    /// GDI device name of the monitor this Dock belongs to.
+    device: String,
+    /// The last layout reported by the frontend; reused on display changes.
+    layout: Option<DockLayout>,
+    shown: bool,
+    /// The app-bar strip granted by the shell while space is reserved.
+    reserved: Option<PxRect>,
+    /// Hidden because a full-screen app covers its monitor.
+    fullscreen_hidden: bool,
+}
 
 /// Native-side Dock state. Not persisted.
 #[derive(Debug, Default)]
 pub struct DockRuntime {
-    hwnd: Option<RawHwnd>,
-    /// The last layout reported by the frontend; reused on display changes.
-    layout: Option<DockLayout>,
-    shown: bool,
+    windows: HashMap<String, DockWindow>,
     /// The DWM system backdrop is active (Windows 11 22H2+).
     system_backdrop: bool,
     /// The window that was in front before an ARC Dock menu took focus.
     focus_return: Option<RawHwnd>,
     /// A Dock menu holds the keyboard focus.
     menu_focus: bool,
+}
+
+impl DockRuntime {
+    fn hwnds(&self) -> impl Iterator<Item = RawHwnd> + '_ {
+        self.windows.values().map(|w| w.hwnd)
+    }
 }
 
 pub fn shell_target(target: &LaunchTarget) -> ShellTarget {
@@ -59,29 +97,79 @@ fn native_theme(theme: ThemePreference) -> Option<Theme> {
     }
 }
 
-/// Creates or destroys the Dock window to match `config.dock.enabled`.
-pub fn sync(app: &AppHandle) {
-    let enabled = app.state::<AppState>().config().dock.enabled;
-    match (enabled, app.get_webview_window(LABEL)) {
-        (true, None) => {
-            if let Err(err) = create(app) {
-                tracing::error!(error = %err, "failed to create ARC Dock");
-            }
+/// Labels of the Dock windows that exist right now.
+pub fn labels(app: &AppHandle) -> Vec<String> {
+    app.state::<AppState>()
+        .dock()
+        .windows
+        .keys()
+        .cloned()
+        .collect()
+}
+
+/// Sends `event` to every Dock window.
+pub fn emit_to_docks<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: &S) {
+    for label in labels(app) {
+        if let Err(err) = app.emit_to(label.as_str(), event, payload.clone()) {
+            tracing::debug!(error = %err, label, event, "event not delivered to a Dock");
         }
-        (false, Some(window)) => {
-            tracing::info!("ARC Dock disabled, destroying its window");
-            *app.state::<AppState>().dock() = DockRuntime::default();
-            if let Err(err) = window.destroy() {
-                tracing::warn!(error = %err, "failed to destroy ARC Dock window");
-            }
-        }
-        _ => {}
     }
 }
 
-fn create(app: &AppHandle) -> anyhow::Result<()> {
+/// Monitors that should show a Dock, per the configuration.
+fn wanted_monitors(config: &ArcConfig) -> Vec<MonitorInfo> {
+    if !config.dock.enabled {
+        return Vec::new();
+    }
+    let all = display::monitors();
+    match config.dock.displays {
+        DockDisplays::All => all,
+        DockDisplays::Primary => all.into_iter().filter(|m| m.primary).take(1).collect(),
+    }
+}
+
+/// Creates and destroys Dock windows to match the configuration and the
+/// connected monitors, then repositions the remaining ones. Main thread.
+pub fn sync(app: &AppHandle) {
+    let config = app.state::<AppState>().config().clone();
+    let wanted: HashMap<String, MonitorInfo> = wanted_monitors(&config)
+        .into_iter()
+        .map(|m| (label_for(&m.device), m))
+        .collect();
+
+    let stale: Vec<String> = labels(app)
+        .into_iter()
+        .filter(|label| !wanted.contains_key(label))
+        .collect();
+    for label in stale {
+        destroy(app, &label);
+    }
+    for (label, monitor) in &wanted {
+        if app.get_webview_window(label).is_none() {
+            if let Err(err) = create(app, label, monitor) {
+                tracing::error!(error = %err, label, "failed to create ARC Dock");
+            }
+        }
+    }
+    reposition_all(app);
+}
+
+fn destroy(app: &AppHandle, label: &str) {
+    let removed = app.state::<AppState>().dock().windows.remove(label);
+    if let Some(dock) = removed {
+        tracing::info!(label, device = dock.device, "removing ARC Dock");
+        appbar::remove(dock.hwnd);
+    }
+    if let Some(window) = app.get_webview_window(label) {
+        if let Err(err) = window.destroy() {
+            tracing::warn!(error = %err, label, "failed to destroy ARC Dock window");
+        }
+    }
+}
+
+fn create(app: &AppHandle, label: &str, monitor: &MonitorInfo) -> anyhow::Result<()> {
     let theme = app.state::<AppState>().config().appearance.theme;
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("dock.html".into()))
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("dock.html".into()))
         .title("ARC Dock")
         .decorations(false)
         .transparent(true)
@@ -113,70 +201,119 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
                 false
             }
         };
-    tracing::info!(system_backdrop, "ARC Dock window created");
+
+    // Registering as an app bar reserves nothing yet; it subscribes the
+    // window to shell notifications (full-screen apps, other app bars).
+    if let Err(err) = appbar::register(raw) {
+        tracing::warn!(error = %err, "ARC Dock is not an app bar; full-screen apps will not hide it");
+    }
 
     let handle = app.clone();
-    window::watch_display_changes(raw, move |change| {
-        tracing::debug!(?change, "display change");
+    window::watch_window(raw, move |notice| {
+        tracing::debug!(?notice, "window notice");
         let app = handle.clone();
         // Never re-enter the window procedure synchronously.
-        let _ = handle.run_on_main_thread(move || reposition(&app));
+        let _ = handle.run_on_main_thread(move || match notice {
+            WindowNotice::FullScreen(open) => on_fullscreen(&app, open),
+            WindowNotice::Topology
+            | WindowNotice::WorkArea
+            | WindowNotice::Dpi
+            | WindowNotice::AppBarChanged => sync(&app),
+        });
     })?;
 
+    tracing::info!(
+        label,
+        device = monitor.device,
+        system_backdrop,
+        "ARC Dock window created"
+    );
     let state = app.state::<AppState>();
     let mut dock = state.dock();
-    *dock = DockRuntime {
-        hwnd: Some(raw),
-        layout: None,
-        shown: false,
-        system_backdrop,
-        focus_return: None,
-        menu_focus: false,
-    };
+    dock.system_backdrop = system_backdrop;
+    dock.windows.insert(
+        label.to_owned(),
+        DockWindow {
+            hwnd: raw,
+            device: monitor.device.clone(),
+            layout: None,
+            shown: false,
+            reserved: None,
+            fullscreen_hidden: false,
+        },
+    );
     Ok(())
 }
 
 pub fn apply_theme(app: &AppHandle, theme: ThemePreference) {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        if let Err(err) = window.set_theme(native_theme(theme)) {
-            tracing::warn!(error = %err, "failed to apply theme to ARC Dock");
+    for label in labels(app) {
+        if let Some(window) = app.get_webview_window(&label) {
+            if let Err(err) = window.set_theme(native_theme(theme)) {
+                tracing::warn!(error = %err, label, "failed to apply theme to ARC Dock");
+            }
         }
     }
 }
 
-fn primary_geometry() -> Option<MonitorGeometry> {
-    match display::primary_monitor() {
-        Ok(m) => {
-            let rect =
-                |r: arc_platform_windows::PxRect| RectPx::new(r.left, r.top, r.width(), r.height());
-            Some(MonitorGeometry {
-                bounds: rect(m.bounds),
-                work: rect(m.work),
-                scale: m.scale(),
-            })
-        }
-        Err(err) => {
-            tracing::error!(error = %err, "cannot read the primary monitor");
-            None
-        }
+fn geometry(m: &MonitorInfo, work: PxRect) -> MonitorGeometry {
+    let rect = |r: PxRect| RectPx::new(r.left, r.top, r.width(), r.height());
+    MonitorGeometry {
+        bounds: rect(m.bounds),
+        work: rect(work),
+        scale: m.scale(),
     }
 }
 
-/// Places the window for `layout`. Called from the `dock_set_layout` command
-/// (main thread) and after display changes.
-pub fn apply_layout(app: &AppHandle, layout: DockLayout) -> anyhow::Result<()> {
+/// Places the Dock window `label` for `layout`. Called from the
+/// `dock_set_layout` command (main thread) and after display changes.
+pub fn apply_layout(app: &AppHandle, label: &str, layout: DockLayout) -> anyhow::Result<()> {
     let state = app.state::<AppState>();
-    let (alignment, edge_offset) = {
+    let (alignment, edge_offset, reserve) = {
         let config = state.config();
-        (config.dock.alignment, config.dock.edge_offset)
+        (
+            config.dock.alignment,
+            config.dock.edge_offset,
+            config.dock.reserve_space,
+        )
     };
-    let monitor = primary_geometry().ok_or_else(|| anyhow::anyhow!("no monitor"))?;
-    let placement = place_dock(&monitor, &layout, alignment, edge_offset);
 
     let mut dock = state.dock();
-    let raw = dock
-        .hwnd
-        .ok_or_else(|| anyhow::anyhow!("ARC Dock window is not created"))?;
+    let entry = dock
+        .windows
+        .get_mut(label)
+        .ok_or_else(|| anyhow::anyhow!("ARC Dock window {label} is not created"))?;
+    let raw = entry.hwnd;
+    let monitor = display::monitors()
+        .into_iter()
+        .find(|m| m.device == entry.device)
+        .ok_or_else(|| anyhow::anyhow!("monitor {} is gone", entry.device))?;
+    let scale = monitor.scale();
+
+    // With reserved space the Dock sits in its own app-bar strip; otherwise
+    // in the work area left by the Windows taskbar and other app bars.
+    let work = if reserve {
+        let offset = (f64::from(edge_offset) * scale).ceil() as i32;
+        let height = (layout.dock.height * scale).ceil() as i32 + 2 * offset;
+        match appbar::reserve_bottom(raw, monitor.bounds, height, entry.reserved) {
+            Ok(granted) => {
+                entry.reserved = Some(granted);
+                granted
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "could not reserve space for ARC Dock");
+                monitor.work
+            }
+        }
+    } else {
+        if entry.reserved.take().is_some() {
+            // Give the strip back but stay registered for notifications.
+            appbar::remove(raw);
+            let _ = appbar::register(raw);
+        }
+        monitor.work
+    };
+
+    let placement = place_dock(&geometry(&monitor, work), &layout, alignment, edge_offset);
     let shapes: Vec<RegionShape> = placement
         .region
         .iter()
@@ -192,28 +329,77 @@ pub fn apply_layout(app: &AppHandle, layout: DockLayout) -> anyhow::Result<()> {
     // Region first, so the full rectangle is never visible for a frame.
     window::set_region(raw, &shapes)?;
     let w = placement.window;
-    let first_show = !dock.shown;
-    window::place_topmost(raw, w.x, w.y, w.width, w.height, first_show)?;
-    if first_show {
-        dock.shown = true;
+    let show = !entry.shown && !entry.fullscreen_hidden;
+    window::place_topmost(raw, w.x, w.y, w.width, w.height, show)?;
+    if show {
+        entry.shown = true;
         tracing::info!(
             elapsed_ms = state.started.elapsed().as_millis() as u64,
+            label,
             dock = ?placement.dock,
-            scale = monitor.scale,
+            scale,
             "ARC Dock visible"
         );
     }
-    dock.layout = Some(layout);
+    entry.layout = Some(layout);
     Ok(())
 }
 
-fn reposition(app: &AppHandle) {
-    let layout = app.state::<AppState>().dock().layout.clone();
-    if let Some(layout) = layout {
-        if let Err(err) = apply_layout(app, layout) {
-            tracing::warn!(error = %err, "failed to reposition ARC Dock");
+fn reposition_all(app: &AppHandle) {
+    let layouts: Vec<(String, DockLayout)> = app
+        .state::<AppState>()
+        .dock()
+        .windows
+        .iter()
+        .filter_map(|(label, w)| w.layout.clone().map(|l| (label.clone(), l)))
+        .collect();
+    for (label, layout) in layouts {
+        if let Err(err) = apply_layout(app, &label, layout) {
+            tracing::warn!(error = %err, label, "failed to reposition ARC Dock");
         }
     }
+}
+
+/// A full-screen app opened or closed. Docks whose monitor it covers hide
+/// until it closes (games, videos, presentations).
+fn on_fullscreen(app: &AppHandle, open: bool) {
+    let covering = win::foreground().and_then(win::rect);
+    let monitors = display::monitors();
+    let state = app.state::<AppState>();
+    let mut dock = state.dock();
+    for (label, entry) in &mut dock.windows {
+        let bounds = monitors
+            .iter()
+            .find(|m| m.device == entry.device)
+            .map(|m| m.bounds);
+        let covered = open
+            && matches!((covering, bounds), (Some(c), Some(b))
+                if c.left <= b.left && c.top <= b.top && c.right >= b.right && c.bottom >= b.bottom);
+        if covered && !entry.fullscreen_hidden {
+            tracing::info!(label, "full-screen app on this monitor; hiding ARC Dock");
+            entry.fullscreen_hidden = true;
+            window::hide(entry.hwnd);
+        } else if !covered && entry.fullscreen_hidden {
+            tracing::info!(label, "full-screen app closed; showing ARC Dock");
+            entry.fullscreen_hidden = false;
+            entry.shown = false; // the next placement shows it again
+        }
+    }
+    drop(dock);
+    reposition_all(app);
+}
+
+/// Explorer restarted: app-bar registrations lived in the old Explorer.
+pub fn on_explorer_restart(app: &AppHandle) {
+    {
+        let state = app.state::<AppState>();
+        let mut dock = state.dock();
+        for entry in dock.windows.values_mut() {
+            let _ = appbar::register(entry.hwnd);
+            entry.reserved = None;
+        }
+    }
+    sync(app);
 }
 
 /// Resolves display names and availability on the shell worker.
@@ -265,54 +451,66 @@ pub fn resolve_state(state: &AppState) -> DockState {
     }
 }
 
-/// Gives ARC Dock keyboard focus while one of its menus is open, so Esc and
-/// arrow keys reach the menu and a click elsewhere closes it (window blur).
-/// The Dock stays non-activating for ordinary clicks.
-pub fn take_focus(app: &AppHandle) -> anyhow::Result<()> {
+/// Gives the Dock window `label` keyboard focus while one of its menus is
+/// open, so Esc and arrow keys reach the menu and a click elsewhere closes
+/// it (window blur). Docks stay non-activating for ordinary clicks.
+pub fn take_focus(app: &AppHandle, label: &str) -> anyhow::Result<()> {
     let state = app.state::<AppState>();
     let mut dock = state.dock();
     let raw = dock
-        .hwnd
-        .ok_or_else(|| anyhow::anyhow!("ARC Dock window is not created"))?;
-    let current = arc_platform_windows::taskbar::foreground();
-    if current != Some(raw) {
+        .windows
+        .get(label)
+        .map(|w| w.hwnd)
+        .ok_or_else(|| anyhow::anyhow!("ARC Dock window {label} is not created"))?;
+    let current = win::foreground();
+    if !current.is_some_and(|h| dock.hwnds().any(|d| d == h)) {
         dock.focus_return = current;
     }
     dock.menu_focus = true;
     drop(dock);
-    if let Err(err) = arc_platform_windows::taskbar::activate(raw) {
+    if let Err(err) = win::activate(raw) {
         state.dock().menu_focus = false;
         return Err(err.into());
     }
     Ok(())
 }
 
-/// The Dock is the active window although no menu is open: Windows handed
-/// it the activation (it is topmost, first in z-order) after the active
-/// window closed or hid. ARC Core then activates the next window itself.
+/// A Dock is the active window although no menu is open: Windows handed it
+/// the activation (it is topmost, first in z-order) after the active window
+/// closed or hid. ARC Core then activates the next window itself.
 pub fn holds_stray_focus(app: &AppHandle) -> bool {
     let state = app.state::<AppState>();
     let dock = state.dock();
-    !dock.menu_focus
-        && dock.hwnd.is_some()
-        && arc_platform_windows::taskbar::foreground() == dock.hwnd
+    !dock.menu_focus && win::foreground().is_some_and(|h| dock.hwnds().any(|d| d == h))
 }
 
 /// Ends a menu's focus. With `restore`, the previously active window gets
 /// the focus back (menu dismissed with Esc or an action that opens nothing).
 pub fn release_focus(app: &AppHandle, restore: bool) {
     let state = app.state::<AppState>();
-    let (raw, previous) = {
+    let (dock_is_active, previous) = {
         let mut dock = state.dock();
         dock.menu_focus = false;
-        (dock.hwnd, dock.focus_return.take())
+        let active = win::foreground().is_some_and(|h| dock.hwnds().any(|d| d == h));
+        (active, dock.focus_return.take())
     };
-    let dock_is_active = raw.is_some() && arc_platform_windows::taskbar::foreground() == raw;
     if restore && dock_is_active {
-        if let Some(previous) = previous.filter(|h| arc_platform_windows::taskbar::exists(*h)) {
-            if let Err(err) = arc_platform_windows::taskbar::activate(previous) {
+        if let Some(previous) = previous.filter(|h| win::exists(*h)) {
+            if let Err(err) = win::activate(previous) {
                 tracing::debug!(error = %err, "could not return focus after the Dock menu");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_come_from_monitor_device_names() {
+        assert_eq!(label_for(r"\\.\DISPLAY2"), "dock-display2");
+        assert!(is_dock_label(&label_for(r"\\.\DISPLAY1")));
+        assert!(!is_dock_label("studio"));
     }
 }
