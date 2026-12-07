@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "studio",
+  "description": "ARC Studio window: diagnostics and settings.",
+  "windows": ["studio"],
+  "permissions": [
+    "core:default",
+    "allow-get-app-info",
+    "allow-get-config",
+    "allow-set-theme",
+    "allow-log-from-frontend"
+  ]
+}

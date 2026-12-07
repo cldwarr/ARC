@@ -1,0 +1,64 @@
+/**
+ * Typed bridge to ARC Core (ADR-0003). The rest of the frontend never calls
+ * `invoke` or `listen` directly, and never sees untyped payloads.
+ */
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { AppInfo } from "@contracts/AppInfo";
+import type { ArcConfig } from "@contracts/ArcConfig";
+import type { IpcError } from "@contracts/IpcError";
+import type { LogLevel } from "@contracts/LogLevel";
+import type { ThemePreference } from "@contracts/ThemePreference";
+
+/** Mirrors `arc_contracts::events`. */
+export const Events = {
+  configChanged: "arc://config/changed",
+} as const;
+
+export class ArcIpcError extends Error {
+  constructor(readonly detail: IpcError) {
+    super(detail.message);
+    this.name = "ArcIpcError";
+  }
+}
+
+export function isIpcError(value: unknown): value is IpcError {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { code?: unknown }).code === "string" &&
+    typeof (value as { message?: unknown }).message === "string"
+  );
+}
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (raw) {
+    throw new ArcIpcError(
+      isIpcError(raw) ? raw : { code: "internal", message: String(raw) },
+    );
+  }
+}
+
+export const arc = {
+  getAppInfo: () => call<AppInfo>("get_app_info"),
+  getConfig: () => call<ArcConfig>("get_config"),
+  setTheme: (theme: ThemePreference) => call<ArcConfig>("set_theme", { theme }),
+  log: (level: LogLevel, message: string) =>
+    call<void>("log_from_frontend", { level, message }).catch(() => {
+      // Logging must never throw into callers.
+    }),
+  onConfigChanged: (handler: (config: ArcConfig) => void): Promise<UnlistenFn> =>
+    listen<ArcConfig>(Events.configChanged, (event) => handler(event.payload)),
+};
+
+/** Forwards uncaught frontend errors to the ARC log file. */
+export function forwardErrorsToLog(): void {
+  window.addEventListener("error", (event) => {
+    void arc.log("error", `${event.message} at ${event.filename}:${event.lineno}`);
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    void arc.log("error", `unhandled rejection: ${String(event.reason)}`);
+  });
+}

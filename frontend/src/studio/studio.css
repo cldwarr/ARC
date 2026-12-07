@@ -1,0 +1,126 @@
+/* ARC Studio. Layout uses only tokens; components follow DESIGN-apple.md:
+ * cards = store-utility-card, choice chips = configurator-option-chip. */
+
+.studio {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: var(--spacing-xxl) var(--spacing-xl);
+  display: grid;
+  gap: var(--spacing-lg);
+}
+
+.studio-header {
+  display: grid;
+  gap: var(--spacing-xxs);
+  margin-bottom: var(--spacing-xs);
+}
+
+.studio-title {
+  font-family: var(--font-display);
+  font-size: var(--type-display-md-size);
+  font-weight: var(--type-display-md-weight);
+  line-height: 1.1;
+  letter-spacing: calc(var(--type-display-md-tracking) + var(--display-tracking-nudge));
+}
+
+.studio-lead {
+  color: var(--text-secondary);
+}
+
+/* store-utility-card */
+.card {
+  background: var(--surface-card);
+  border: 1px solid var(--arc-hairline);
+  border-radius: var(--rounded-lg);
+  padding: var(--spacing-lg);
+  display: grid;
+  gap: var(--spacing-md);
+}
+
+.card-title {
+  font-family: var(--font-display);
+  font-size: var(--type-tagline-size);
+  font-weight: var(--type-tagline-weight);
+  line-height: var(--type-tagline-leading);
+  letter-spacing: var(--type-tagline-tracking);
+}
+
+.card-note {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  letter-spacing: var(--type-caption-tracking);
+  color: var(--text-tertiary);
+}
+
+/* Segmented choice built from configurator-option-chip */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.chip {
+  min-height: var(--arc-hit-min);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--rounded-pill);
+  border: 1px solid var(--arc-hairline);
+  background: var(--surface-raised);
+  font-size: var(--type-caption-size);
+  letter-spacing: var(--type-caption-tracking);
+  cursor: pointer;
+  transition:
+    transform var(--arc-dur-fast) var(--arc-ease-standard),
+    background-color var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.chip:hover {
+  background: var(--arc-hover-fill);
+}
+
+.chip:active {
+  transform: scale(var(--arc-press-scale));
+}
+
+/* configurator-option-chip-selected: 2px Focus Blue border */
+.chip[aria-checked="true"] {
+  border: var(--arc-focus-ring-width) solid var(--focus-ring);
+  background: var(--arc-selected-fill);
+  font-weight: var(--type-caption-strong-weight);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--spacing-xs) var(--spacing-lg);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  letter-spacing: var(--type-caption-tracking);
+}
+
+.facts dt {
+  color: var(--text-tertiary);
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
+.status-ok {
+  color: var(--text-primary);
+}
+
+.status-warn {
+  color: var(--accent);
+  font-weight: var(--type-caption-strong-weight);
+}
+
+.error-banner {
+  border-radius: var(--rounded-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--arc-hairline);
+  font-size: var(--type-caption-size);
+}

@@ -1,0 +1,36 @@
+[package]
+name = "arc-app"
+description = "ARC desktop application: Tauri lifecycle, windows, commands and wiring."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "arc"
+
+[[bin]]
+name = "arc"
+path = "src/main.rs"
+
+[lib]
+name = "arc_app"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-build = { workspace = true, features = [] }
+
+[dependencies]
+arc-contracts.workspace = true
+arc-core.workspace = true
+arc-platform-windows.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { workspace = true, features = ["tray-icon"] }
+tauri-plugin-single-instance.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

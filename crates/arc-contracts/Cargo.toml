@@ -1,0 +1,18 @@
+[package]
+name = "arc-contracts"
+description = "ARC typed contracts shared between ARC Core and the frontend (source of truth for generated TS types)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+ts-rs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

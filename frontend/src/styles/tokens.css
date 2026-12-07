@@ -1,0 +1,164 @@
+/*
+ * ARC design tokens.
+ *
+ * The ONLY place where visual values live (ADR-0009). Components reference
+ * these variables, never raw hex or pixel values.
+ *
+ * - Unprefixed tokens mirror the YAML keys of DESIGN-apple.md
+ *   (colors.*, rounded.*, spacing.*, typography.*).
+ * - `--arc-*` tokens are documented extensions E1–E9 from
+ *   docs/design/arc-design-system.md (accepted 2026-12-07).
+ * - Semantic `--surface-*`, `--text-*`, `--accent*` tokens are what components
+ *   use; they switch between light and dark themes (E1).
+ */
+
+:root {
+  /* ---- colors.* (DESIGN-apple.md) ------------------------------------ */
+  --color-primary: #0066cc;
+  --color-primary-focus: #0071e3;
+  --color-primary-on-dark: #2997ff;
+  --color-ink: #1d1d1f;
+  --color-body-on-dark: #ffffff;
+  --color-body-muted: #cccccc;
+  --color-ink-muted-80: #333333;
+  --color-ink-muted-48: #7a7a7a;
+  --color-divider-soft: #f0f0f0;
+  --color-hairline: #e0e0e0;
+  --color-canvas: #ffffff;
+  --color-canvas-parchment: #f5f5f7;
+  --color-surface-pearl: #fafafc;
+  --color-surface-tile-1: #272729;
+  --color-surface-tile-2: #2a2a2c;
+  --color-surface-tile-3: #252527;
+  --color-surface-black: #000000;
+  --color-on-primary: #ffffff;
+
+  /* ---- rounded.* ------------------------------------------------------ */
+  --rounded-none: 0px;
+  --rounded-xs: 5px;
+  --rounded-sm: 8px;
+  --rounded-md: 11px;
+  --rounded-lg: 18px;
+  --rounded-pill: 9999px;
+
+  /* ---- spacing.* ------------------------------------------------------ */
+  --spacing-xxs: 4px;
+  --spacing-xs: 8px;
+  --spacing-sm: 12px;
+  --spacing-md: 17px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-xxl: 48px;
+  --spacing-section: 80px;
+
+  /* ---- typography ----------------------------------------------------- */
+  /* Inter substitutes SF Pro (DESIGN-apple.md, "Note on Font Substitutes"). */
+  --font-text: "Inter Variable", system-ui, "Segoe UI Variable Text", sans-serif;
+  --font-display: "Inter Variable", system-ui, "Segoe UI Variable Display", sans-serif;
+  --font-features: "ss03";
+  /* Inter tracks wider than SF Pro: display sizes get an extra -0.01em. */
+  --display-tracking-nudge: -0.01em;
+
+  --type-display-md-size: 34px;
+  --type-display-md-weight: 600;
+  --type-display-md-leading: 1.47;
+  --type-display-md-tracking: -0.374px;
+
+  --type-tagline-size: 21px;
+  --type-tagline-weight: 600;
+  --type-tagline-leading: 1.19;
+  --type-tagline-tracking: 0.231px;
+
+  --type-body-size: 17px;
+  --type-body-weight: 400;
+  /* 1.47 per DESIGN-apple.md, minus 0.03 for Inter's taller x-height. */
+  --type-body-leading: 1.44;
+  --type-body-tracking: -0.374px;
+
+  --type-body-strong-weight: 600;
+  --type-body-strong-leading: 1.24;
+
+  --type-caption-size: 14px;
+  --type-caption-weight: 400;
+  --type-caption-leading: 1.43;
+  --type-caption-tracking: -0.224px;
+  --type-caption-strong-weight: 600;
+
+  --type-fine-print-size: 12px;
+  --type-fine-print-leading: 1;
+  --type-fine-print-tracking: -0.12px;
+
+  /* ---- E5: motion ----------------------------------------------------- */
+  --arc-ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --arc-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --arc-dur-fast: 120ms;
+  --arc-dur-base: 200ms;
+  --arc-dur-slow: 320ms;
+
+  /* ---- interaction ---------------------------------------------------- */
+  --arc-press-scale: 0.95; /* DESIGN-apple.md: system-wide press state */
+  --arc-hit-min: 44px; /* DESIGN-apple.md: minimum touch target */
+  --arc-focus-ring-width: 2px;
+
+  /* ---- E7: Dock geometry ---------------------------------------------- */
+  --arc-dock-icon: 32px;
+  --arc-dock-cell: var(--arc-hit-min);
+  --arc-dock-gap: var(--spacing-xxs);
+  --arc-dock-padding: var(--spacing-xs);
+  --arc-dock-radius: var(--rounded-lg);
+  --arc-dock-edge-offset: var(--spacing-xs);
+
+  /* ---- E2: frosted material (CSS fallback; DWM backdrop on Win11) ----- */
+  --arc-material-blur: saturate(180%) blur(20px);
+
+  /* ---- semantic tokens: light theme (default) ------------------------- */
+  color-scheme: light;
+  --surface-canvas: var(--color-canvas-parchment);
+  --surface-card: var(--color-canvas);
+  --surface-raised: var(--color-surface-pearl);
+  --surface-material: rgb(245 245 247 / 0.8); /* parchment @ 80% (E2) */
+  --text-primary: var(--color-ink);
+  --text-secondary: var(--color-ink-muted-80);
+  --text-tertiary: var(--color-ink-muted-48);
+  --accent: var(--color-primary);
+  /* Primary buttons stay Action Blue + white in both themes (DESIGN-apple.md). */
+  --button-primary-fill: var(--color-primary);
+  --button-primary-text: var(--color-on-primary);
+  --focus-ring: var(--color-primary-focus);
+  --arc-hairline: rgb(0 0 0 / 0.08); /* E3 variant A */
+  --arc-hover-fill: rgb(29 29 31 / 0.06); /* E4: ink @ 6% */
+  --arc-selected-fill: var(--color-canvas);
+}
+
+/* ---- E1: dark theme --------------------------------------------------- */
+/* Applied when the user picks Dark, or picks System and Windows is dark.  */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-canvas: var(--color-surface-tile-3);
+  --surface-card: var(--color-surface-tile-1);
+  --surface-raised: var(--color-surface-tile-2);
+  --surface-material: rgb(39 39 41 / 0.8); /* tile-1 @ 80% (E2) */
+  --text-primary: var(--color-body-on-dark);
+  --text-secondary: var(--color-body-muted);
+  --text-tertiary: var(--color-ink-muted-48);
+  --accent: var(--color-primary-on-dark);
+  --focus-ring: var(--color-primary-on-dark);
+  --arc-hairline: rgb(255 255 255 / 0.1); /* E3 variant A */
+  --arc-hover-fill: rgb(255 255 255 / 0.1); /* E4 */
+  --arc-selected-fill: var(--color-surface-tile-2);
+}
+
+/* Reduced motion: durations collapse, opacity changes remain (E5). */
+:root[data-reduce-motion="true"] {
+  --arc-dur-fast: 0ms;
+  --arc-dur-base: 0ms;
+  --arc-dur-slow: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --arc-dur-fast: 0ms;
+    --arc-dur-base: 0ms;
+    --arc-dur-slow: 0ms;
+  }
+}

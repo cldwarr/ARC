@@ -1,0 +1,27 @@
+//! ARC contracts.
+//!
+//! Plain data types exchanged between ARC Core and the frontend. This crate is the
+//! single source of truth: TypeScript definitions are generated from it with
+//! `ts-rs` into `shared/contracts/generated/` (run `cargo test -p arc-contracts`).
+//!
+//! Rules (ADR-0003):
+//! - no logic beyond trivial constructors and defaults;
+//! - no Windows, Tauri or UI dependencies;
+//! - every type crossing the IPC boundary derives `TS` and is exported.
+
+mod app;
+mod config;
+mod error;
+
+pub use app::{AppInfo, LogLevel, OsFamily, OsInfo, RuntimePaths};
+pub use config::{
+    AppearanceConfig, ArcConfig, CONFIG_SCHEMA_VERSION, DockAlignment, DockConfig,
+    ReplacementLevel, TaskbarConfig, ThemePreference,
+};
+pub use error::{ErrorCode, IpcError};
+
+/// Names of backend → frontend events. Kept here so both sides agree on them.
+pub mod events {
+    /// Emitted after the configuration changed; payload: [`crate::ArcConfig`].
+    pub const CONFIG_CHANGED: &str = "arc://config/changed";
+}
