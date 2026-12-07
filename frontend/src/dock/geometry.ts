@@ -13,6 +13,13 @@ export interface DockMetrics {
   /** Transparent room left and right of the Dock for overlays near the ends. */
   overhang: number;
   dockRadius: number;
+  /**
+   * The window width grows and shrinks in steps of this many pixels, so most
+   * changes of the Dock width only change the window region. Resizing the
+   * window shows one stale WebView frame; changing the region does not.
+   * 1 = exact fit.
+   */
+  widthStep?: number;
 }
 
 export interface Size {
@@ -34,16 +41,23 @@ export function computeLayout(
   metrics: DockMetrics,
   overlays: readonly DockOverlay[],
 ): DockLayout {
-  const width = Math.ceil(dock.width);
+  const fit = Math.ceil(dock.width);
   const height = Math.ceil(dock.height);
   const rising = overlays.reduce((max, o) => Math.max(max, dock.y - o.rect.y), 0);
   const headroom = Math.max(metrics.headroom, Math.ceil(rising) + OVERLAY_INSET);
-  const dx = metrics.overhang - dock.x;
+  const step = Math.max(1, Math.round(metrics.widthStep ?? 1));
+  const windowWidth = Math.ceil((fit + 2 * metrics.overhang) / step) * step;
+  // Where CSS centres the Dock in a window of that width, widened to whole
+  // pixels so the region never cuts the hairline.
+  const centredX = (windowWidth - dock.width) / 2;
+  const dockX = Math.floor(centredX);
+  const width = Math.ceil(centredX + dock.width) - dockX;
+  const dx = centredX - dock.x;
   const dy = headroom - dock.y;
   return {
-    windowWidth: width + 2 * metrics.overhang,
+    windowWidth,
     windowHeight: height + headroom,
-    dock: { x: metrics.overhang, y: headroom, width, height },
+    dock: { x: dockX, y: headroom, width, height },
     dockRadius: metrics.dockRadius,
     overlays: overlays.map((o) => ({
       rect: roundRect({ x: o.rect.x + dx, y: o.rect.y + dy, width: o.rect.width, height: o.rect.height }),

@@ -4,6 +4,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { AppInfo } from "@contracts/AppInfo";
 import type { ArcConfig } from "@contracts/ArcConfig";
 import type { DockDisplays } from "@contracts/DockDisplays";
@@ -25,6 +26,7 @@ export const Events = {
   taskbarDelta: "arc://taskbar/delta",
   guardStatus: "arc://guard/status",
   systemStatus: "arc://system/status",
+  dockVisibility: "arc://dock/visibility",
 } as const;
 
 export class ArcIpcError extends Error {
@@ -97,6 +99,11 @@ export const arc = {
     listen<GuardStatus>(Events.guardStatus, (event) => handler(event.payload)),
   onSystemStatus: (handler: (status: SystemStatus) => void): Promise<UnlistenFn> =>
     listen<SystemStatus>(Events.systemStatus, (event) => handler(event.payload)),
+  /** Only for the Dock window itself (`emit_to` its label). */
+  onDockVisibility: (handler: (visible: boolean) => void): Promise<UnlistenFn> =>
+    getCurrentWebviewWindow().listen<boolean>(Events.dockVisibility, (event) =>
+      handler(event.payload),
+    ),
 };
 
 /** Forwards uncaught frontend errors to the ARC log file. */

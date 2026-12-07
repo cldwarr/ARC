@@ -24,6 +24,7 @@ body {
 
 .dock {
   flex: none;
+  position: relative; /* anchor for leaving-app ghosts and item offsets */
   width: max-content;
   display: flex;
   align-items: center;
@@ -395,4 +396,20 @@ body {
   height: 1px;
   margin: var(--spacing-xxs) var(--spacing-xs);
   background: var(--arc-hairline);
+}
+
+/* ---- E5: motion ----------------------------------------------------------- */
+/* Animations live in main.ts (Web Animations, tokens via components/motion.ts);
+ * these are only their resting states. */
+
+/* Laid out, but invisible until Windows shows the window (reveal). */
+.dock.is-concealed {
+  opacity: 0;
+}
+
+/* A removed app fading out where it stood. */
+.dock-ghost {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
 }

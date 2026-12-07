@@ -116,6 +116,8 @@
   /* Transparent, click-through room around the Dock for tooltips (ADR-0008). */
   --arc-dock-headroom: 48px;
   --arc-dock-overhang: 96px;
+  /* The Dock window resizes in these steps; smaller changes move only its region. */
+  --arc-dock-width-step: 96px;
 
   /* ---- E8: tooltip ---------------------------------------------------- */
   --arc-tooltip-fill: rgb(39 39 41 / 0.95); /* tile-1 @ 95%, both themes */

@@ -13,6 +13,7 @@ import type { GuardStatus } from "@contracts/GuardStatus";
 import type { ReplacementLevel } from "@contracts/ReplacementLevel";
 import type { ThemePreference } from "@contracts/ThemePreference";
 import { h } from "../components/dom";
+import { animate } from "../components/motion";
 import { ArcIpcError, arc, forwardErrorsToLog } from "../services/ipc";
 import { applyReducedMotion, applyTheme } from "../services/theme";
 import { createStore } from "../store/store";
@@ -330,6 +331,7 @@ async function main(): Promise<void> {
   const pickAutostart = (enabled: boolean): void =>
     void attempt(() => arc.setAutostart(enabled), autostart.set, "Не удалось изменить автозапуск");
 
+  let consentShown = false;
   const render = (): void => {
     const current = config.get();
     const message = error.get();
@@ -358,6 +360,20 @@ async function main(): Promise<void> {
         : null;
     root.replaceChildren(...children);
     root.removeAttribute("aria-busy");
+    // The consent panel opens with motion once, not on every re-render.
+    const consent = root.querySelector(".consent");
+    if (consent && !consentShown) {
+      animate(
+        consent,
+        [
+          { opacity: 0, translate: "0 -6px" },
+          { opacity: 1, translate: "0 0" },
+        ],
+        "base",
+        "emphasized",
+      );
+    }
+    consentShown = consent !== null;
     if (focusKey) {
       const again = [...root.querySelectorAll<HTMLElement>("button")].find(
         (el) =>

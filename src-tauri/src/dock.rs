@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use arc_contracts::{
     ArcConfig, DockDisplays, DockLayout, DockPinnedItem, DockState, LaunchTarget, ThemePreference,
+    events,
 };
 use arc_core::layout::{MonitorGeometry, RectPx, place_dock};
 use arc_platform_windows::display::{self, MonitorInfo};
@@ -340,6 +341,9 @@ pub fn apply_layout(app: &AppHandle, label: &str, layout: DockLayout) -> anyhow:
             scale,
             "ARC Dock visible"
         );
+        if let Err(err) = app.emit_to(label, events::DOCK_VISIBILITY, true) {
+            tracing::debug!(error = %err, label, "dock visibility not delivered");
+        }
     }
     entry.layout = Some(layout);
     Ok(())
@@ -379,6 +383,7 @@ fn on_fullscreen(app: &AppHandle, open: bool) {
             tracing::info!(label, "full-screen app on this monitor; hiding ARC Dock");
             entry.fullscreen_hidden = true;
             window::hide(entry.hwnd);
+            let _ = app.emit_to(label.as_str(), events::DOCK_VISIBILITY, false);
         } else if !covered && entry.fullscreen_hidden {
             tracing::info!(label, "full-screen app closed; showing ARC Dock");
             entry.fullscreen_hidden = false;

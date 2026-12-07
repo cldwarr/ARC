@@ -40,4 +40,7 @@ pub mod events {
     /// Emitted to ARC Dock when volume, network or battery changed;
     /// payload: [`crate::SystemStatus`].
     pub const SYSTEM_STATUS: &str = "arc://system/status";
+    /// Emitted to one ARC Dock window when Windows shows (`true`) or hides
+    /// (`false`, full-screen app) it, so the Dock can animate in.
+    pub const DOCK_VISIBILITY: &str = "arc://dock/visibility";
 }

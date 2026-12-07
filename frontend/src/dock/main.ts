@@ -10,6 +10,7 @@ import "../styles/base.css";
 import "./dock.css";
 
 import type { ArcConfig } from "@contracts/ArcConfig";
+import type { DockAlignment } from "@contracts/DockAlignment";
 import type { DockLayout } from "@contracts/DockLayout";
 import type { DockOverlay } from "@contracts/DockOverlay";
 import type { DockState } from "@contracts/DockState";
@@ -20,10 +21,12 @@ import type { TaskbarDelta } from "@contracts/TaskbarDelta";
 import type { TaskbarItem } from "@contracts/TaskbarItem";
 import type { TaskbarSnapshot } from "@contracts/TaskbarSnapshot";
 import { h } from "../components/dom";
+import { afterAnimation, animate, timeToken } from "../components/motion";
 import { arc, forwardErrorsToLog } from "../services/ipc";
 import { applyReducedMotion, applyTheme } from "../services/theme";
 import { formatClock, startClock } from "./clock";
 import { type DockMetrics, computeLayout, placeAbove, placeTooltip, sameLayout } from "./geometry";
+import { anchorPoint, dragOffset, glideDeltas, itemOffset } from "./glide";
 import {
   batteryFill,
   batteryLabel,
@@ -69,10 +72,26 @@ function rectOf(el: Element): RectDip {
   return { x: r.x, y: r.y, width: r.width, height: r.height };
 }
 
+/**
+ * Where `el` is laid out, ignoring animation (`translate` / `scale`): the
+ * window region must match the resting place, not a frame of an animation.
+ * Works for the Dock (inside the fixed stage at 0,0) and fixed overlays.
+ */
+function restingRect(el: HTMLElement): RectDip {
+  const r = el.getBoundingClientRect();
+  return {
+    x: el.offsetLeft,
+    y: el.offsetTop,
+    width: Math.max(el.offsetWidth, r.width),
+    height: Math.max(el.offsetHeight, r.height),
+  };
+}
+
 function readMetrics(): DockMetrics {
   return {
     headroom: cssPx("--arc-dock-headroom"),
     overhang: cssPx("--arc-dock-overhang"),
+    widthStep: cssPx("--arc-dock-width-step"),
     dockRadius: radiusOf(dock),
   };
 }
@@ -81,12 +100,13 @@ function readMetrics(): DockMetrics {
 
 let lastLayout: DockLayout | null = null;
 let layoutQueued = false;
+let layoutSeq = 0;
 let ready = false;
 
 function overlays(): DockOverlay[] {
   const out: DockOverlay[] = [];
-  if (!tooltip.hidden) out.push({ rect: rectOf(tooltip), radius: radiusOf(tooltip) });
-  if (!menu.hidden) out.push({ rect: rectOf(menu), radius: radiusOf(menu) });
+  if (!tooltip.hidden && tooltipBox) out.push({ rect: tooltipBox, radius: radiusOf(tooltip) });
+  if (!menu.hidden) out.push({ rect: restingRect(menu), radius: radiusOf(menu) });
   return out;
 }
 
@@ -96,12 +116,21 @@ function scheduleLayout(): void {
   layoutQueued = true;
   requestAnimationFrame(() => {
     layoutQueued = false;
-    const next = computeLayout(rectOf(dock), readMetrics(), overlays());
+    const next = computeLayout(restingRect(dock), readMetrics(), overlays());
     if (sameLayout(lastLayout, next)) return;
+    // A narrower region must wait until the narrower Dock is painted, or it
+    // would cut the old, wider picture for a frame. A wider one goes at once.
+    const shrinking = lastLayout !== null && next.dock.width < lastLayout.dock.width;
     lastLayout = next;
-    arc.dockSetLayout(next).catch((e: unknown) => {
-      void arc.log("error", `dock_set_layout failed: ${String(e)}`);
-    });
+    const seq = ++layoutSeq;
+    const send = (): void => {
+      if (seq !== layoutSeq) return; // a newer layout replaced this one
+      arc.dockSetLayout(next).catch((e: unknown) => {
+        void arc.log("error", `dock_set_layout failed: ${String(e)}`);
+      });
+    };
+    if (shrinking) requestAnimationFrame(() => requestAnimationFrame(send));
+    else send();
   });
 }
 
@@ -113,15 +142,23 @@ window.addEventListener("resize", scheduleLayout);
 
 let tooltipTimer: ReturnType<typeof setTimeout> | undefined;
 let tooltipAnchor: HTMLElement | null = null;
+/** Where the tooltip rests (its `transform` places it; animations do not move this). */
+let tooltipBox: RectDip | null = null;
+/** The fade-out in progress; the tooltip is still in the window region meanwhile. */
+let tooltipFade: Animation | null = null;
 
 function tooltipDelayMs(): number {
-  const ms = cssPx("--arc-tooltip-delay");
+  const ms = timeToken("--arc-tooltip-delay");
   return ms > 0 ? ms : 500;
 }
 
 function showTooltip(anchor: HTMLElement): void {
   const text = anchor.dataset["tooltip"];
   if (!text || !menu.hidden || drag?.active) return;
+  // Moving between items while a tooltip is open switches without animation.
+  const appearing = tooltip.hidden;
+  tooltipFade?.cancel();
+  tooltipFade = null;
   tooltipAnchor = anchor;
   tooltip.textContent = text;
   tooltip.hidden = false;
@@ -129,19 +166,40 @@ function showTooltip(anchor: HTMLElement): void {
     rectOf(anchor),
     { width: tooltip.offsetWidth, height: tooltip.offsetHeight },
     { width: window.innerWidth, height: window.innerHeight },
-    dock.getBoundingClientRect().top,
+    restingRect(dock).y,
     cssPx("--arc-tooltip-gap"),
   );
   tooltip.style.transform = `translate(${placed.x}px, ${placed.y}px)`;
+  tooltipBox = placed;
   scheduleLayout();
+  if (appearing) {
+    animate(
+      tooltip,
+      [
+        { opacity: 0, translate: "0 4px" },
+        { opacity: 1, translate: "0 0" },
+      ],
+      "fast",
+    );
+  }
 }
 
 function hideTooltip(): void {
   clearTimeout(tooltipTimer);
   tooltipAnchor = null;
-  if (tooltip.hidden) return;
-  tooltip.hidden = true;
-  scheduleLayout();
+  if (tooltip.hidden || tooltipFade) return;
+  const fade = animate(tooltip, [{ opacity: 1 }, { opacity: 0 }], "fast");
+  if (fade) fade.effect?.updateTiming({ fill: "forwards" });
+  tooltipFade = fade;
+  afterAnimation(fade, () => {
+    // A tooltip shown again during the fade cancelled it and owns the element.
+    if (tooltipFade !== fade) return;
+    tooltipFade = null;
+    fade?.cancel();
+    tooltip.hidden = true;
+    tooltipBox = null;
+    scheduleLayout();
+  });
 }
 
 function bindTooltip(anchor: HTMLElement): void {
@@ -213,6 +271,7 @@ function menuItems(): HTMLButtonElement[] {
 
 function openMenu(item: TaskbarItem, anchor: HTMLElement): void {
   closeMenu(false);
+  finishMenuClose();
   hideTooltip();
   const buttons = menuEntries(item).map((entry) => {
     if (entry === "separator") return h("div", { class: "menu-separator", role: "separator" });
@@ -229,10 +288,23 @@ function openMenu(item: TaskbarItem, anchor: HTMLElement): void {
 
   const left = placeAbove(rectOf(anchor), { width: menu.offsetWidth, height: menu.offsetHeight }, window.innerWidth);
   // Anchored to the bottom: it stays above the Dock while the window grows.
-  const bottom = window.innerHeight - dock.getBoundingClientRect().top + cssPx("--arc-tooltip-gap");
+  const bottom = window.innerHeight - restingRect(dock).y + cssPx("--arc-tooltip-gap");
   menu.style.left = `${left}px`;
   menu.style.bottom = `${bottom}px`;
   scheduleLayout();
+  // The menu grows out of the clicked item.
+  const anchorRect = rectOf(anchor);
+  const origin = Math.min(Math.max(anchorRect.x + anchorRect.width / 2 - left, 0), menu.offsetWidth);
+  menu.style.transformOrigin = `${origin}px 100%`;
+  animate(
+    menu,
+    [
+      { opacity: 0, scale: "0.96", translate: "0 4px" },
+      { opacity: 1, scale: "1", translate: "0 0" },
+    ],
+    "base",
+    "emphasized",
+  );
 
   arc
     .dockMenuFocus(true, false)
@@ -247,16 +319,41 @@ function openMenu(item: TaskbarItem, anchor: HTMLElement): void {
     });
 }
 
+/** The fade-out in progress; the menu is inert but still in the window region. */
+let menuFade: Animation | null = null;
+
 function closeMenu(restoreFocus: boolean): void {
   clearTimeout(menuLeaveTimer);
-  if (menu.hidden) return;
-  menu.hidden = true;
-  menu.replaceChildren();
-  scheduleLayout();
+  if (menu.hidden || menu.inert) return;
+  // Focus goes back at once; only the picture fades.
+  menu.inert = true;
   if (menuFocused) {
     menuFocused = false;
     void arc.dockMenuFocus(false, restoreFocus).catch(() => undefined);
   }
+  const fade = animate(
+    menu,
+    [
+      { opacity: 1, scale: "1" },
+      { opacity: 0, scale: "0.98" },
+    ],
+    "fast",
+  );
+  fade?.effect?.updateTiming({ fill: "forwards" });
+  menuFade = fade;
+  afterAnimation(fade, finishMenuClose);
+}
+
+/** Ends a closing menu now: its fade ended, or a new menu replaces it. */
+function finishMenuClose(): void {
+  if (!menu.inert) return;
+  const fade = menuFade;
+  menuFade = null;
+  fade?.cancel();
+  menu.inert = false;
+  menu.hidden = true;
+  menu.replaceChildren();
+  scheduleLayout();
 }
 
 menu.addEventListener("keydown", (event) => {
@@ -352,35 +449,150 @@ function updateView(view: ItemView, item: TaskbarItem, foreground: number | unde
   if (tooltipAnchor === view.button && tooltip.textContent !== label) showTooltip(view.button);
 }
 
+// ---- motion: items glide when the Dock changes width (E5) -------------------
+
+let alignment: DockAlignment = "center";
+const glides = new Map<HTMLElement, Animation>();
+const separator = element<HTMLElement>(".dock-separator");
+const systemGroup = element<HTMLElement>(".dock-system");
+
+function glideTargets(): Map<string, HTMLElement> {
+  const out = new Map<string, HTMLElement>([
+    ["#start", startButton],
+    ["#separator", separator],
+    ["#system", systemGroup],
+    ["#clock", clock],
+  ]);
+  for (const [key, view] of views) if (view.button.isConnected) out.set(key, view.button);
+  return out;
+}
+
+function measureOffsets(targets: ReadonlyMap<string, HTMLElement>): Map<string, number> {
+  const box = rectOf(dock);
+  const out = new Map<string, number>();
+  for (const [key, el] of targets) out.set(key, itemOffset(rectOf(el), box, alignment));
+  return out;
+}
+
+function glide(el: HTMLElement, from: string): void {
+  const animation = animate(el, [{ translate: from }, { translate: "0 0" }], "base", "emphasized");
+  if (!animation) return;
+  glides.set(el, animation);
+  afterAnimation(animation, () => {
+    if (glides.get(el) === animation) glides.delete(el);
+  });
+}
+
+/**
+ * Runs `change`, then lets every item that moved glide from where it was
+ * seen. Items caught mid-glide continue from their current position.
+ */
+function withGlide(change: () => void, skip?: HTMLElement): void {
+  if (!ready) {
+    change();
+    return;
+  }
+  const before = measureOffsets(glideTargets());
+  for (const animation of glides.values()) animation.cancel();
+  glides.clear();
+  change();
+  const targets = glideTargets();
+  for (const [key, delta] of glideDeltas(before, measureOffsets(targets))) {
+    const el = targets.get(key);
+    if (el && el !== skip) glide(el, `${delta}px 0`);
+  }
+}
+
+interface Leaving {
+  button: HTMLButtonElement;
+  offset: number;
+  top: number;
+  width: number;
+}
+
+/** A removed app fades out where it stood while its neighbours close the gap. */
+function leaveGhost({ button, offset, top, width }: Leaving): void {
+  const box = rectOf(dock);
+  const ghost = button.cloneNode(true) as HTMLButtonElement;
+  ghost.classList.add("dock-ghost");
+  ghost.removeAttribute("role");
+  ghost.removeAttribute("aria-current");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.tabIndex = -1;
+  ghost.inert = true;
+  const centre = anchorPoint(box, alignment) + offset;
+  ghost.style.left = `${centre - box.x - dock.clientLeft - width / 2}px`;
+  ghost.style.top = `${top}px`;
+  dock.append(ghost);
+  const fade = animate(
+    ghost,
+    [
+      { opacity: 1, scale: "1" },
+      { opacity: 0, scale: "0.5" },
+    ],
+    "base",
+  );
+  fade?.effect?.updateTiming({ fill: "forwards" });
+  afterAnimation(fade, () => ghost.remove());
+}
+
+function enter(button: HTMLButtonElement): void {
+  animate(
+    button,
+    [
+      { opacity: 0, scale: "0.5" },
+      { opacity: 1, scale: "1" },
+    ],
+    "base",
+    "emphasized",
+  );
+}
+
 function render(): void {
   if (!snapshot) return;
   if (drag?.active) {
     renderDeferred = true;
     return;
   }
-  const seen = new Set<string>();
-  const ordered: HTMLButtonElement[] = [];
-  for (const item of snapshot.items) {
-    seen.add(item.key);
-    let view = views.get(item.key);
-    if (!view) {
-      view = createView(item);
-      views.set(item.key, view);
+  const current = snapshot;
+  const entering: HTMLButtonElement[] = [];
+  const leaving: Leaving[] = [];
+  withGlide(() => {
+    const seen = new Set<string>();
+    const ordered: HTMLButtonElement[] = [];
+    for (const item of current.items) {
+      seen.add(item.key);
+      let view = views.get(item.key);
+      if (!view) {
+        view = createView(item);
+        views.set(item.key, view);
+        if (ready) entering.push(view.button);
+      }
+      updateView(view, item, current.foreground);
+      ordered.push(view.button);
     }
-    updateView(view, item, snapshot.foreground);
-    ordered.push(view.button);
-  }
-  for (const [key, view] of views) {
-    if (!seen.has(key)) {
-      if (tooltipAnchor === view.button) hideTooltip();
-      view.button.remove();
-      views.delete(key);
+    for (const [key, view] of views) {
+      if (!seen.has(key)) {
+        if (tooltipAnchor === view.button) hideTooltip();
+        if (ready && view.button.isConnected) {
+          leaving.push({
+            button: view.button,
+            offset: itemOffset(rectOf(view.button), rectOf(dock), alignment),
+            top: view.button.offsetTop,
+            width: view.button.offsetWidth,
+          });
+        }
+        view.button.remove();
+        views.delete(key);
+      }
     }
-  }
-  const current = [...appList.children];
-  if (current.length !== ordered.length || current.some((el, i) => el !== ordered[i])) {
-    appList.replaceChildren(...ordered);
-  }
+    const shown = [...appList.children];
+    if (shown.length !== ordered.length || shown.some((el, i) => el !== ordered[i])) {
+      appList.replaceChildren(...ordered);
+    }
+  });
+  for (const button of entering) enter(button);
+  for (const gone of leaving) leaveGhost(gone);
 }
 
 function decodeIcons(): Promise<unknown> {
@@ -423,6 +635,8 @@ interface DragState {
   view: ItemView;
   pointerId: number;
   startX: number;
+  /** Where in the item the pointer grabbed it, so the item follows the pointer. */
+  grab: number;
   active: boolean;
   before: string[];
 }
@@ -444,14 +658,26 @@ function pinnedKeys(): string[] {
 
 function startDrag(event: PointerEvent, view: ItemView): void {
   if (event.button !== 0 || view.item.pinId === undefined || !menu.hidden) return;
-  drag = { view, pointerId: event.pointerId, startX: event.clientX, active: false, before: pinnedKeys() };
+  drag = {
+    view,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    grab: event.clientX - view.button.getBoundingClientRect().left,
+    active: false,
+    before: pinnedKeys(),
+  };
 }
 
 function finishDrag(commit: boolean): void {
   const state = drag;
   drag = null;
   if (!state?.active) return;
-  state.view.button.classList.remove("is-dragging");
+  const dropped = state.view.button;
+  dropped.classList.remove("is-dragging");
+  // Settle into the slot from wherever the pointer left the item.
+  const from = dropped.style.translate;
+  dropped.style.translate = "";
+  if (from) glide(dropped, from);
   suppressClick = true;
   setTimeout(() => (suppressClick = false), 0);
   const after = pinnedKeys();
@@ -480,18 +706,24 @@ appList.addEventListener("pointermove", (event) => {
     dragged.setPointerCapture(event.pointerId);
     dragged.classList.add("is-dragging");
   }
-  // Pinned items stay first: the dragged one moves only among them.
+  // Pinned items stay first: the dragged one moves only among them. Slots
+  // are compared at their resting places, so gliding neighbours never make
+  // the order flip back and forth.
+  const box = dock.getBoundingClientRect();
+  const inner = { left: box.left + dock.clientLeft, right: box.right - dock.clientLeft };
   const others = pinnedButtons().filter((b) => b !== dragged);
-  const before = others.find((b) => {
-    const r = b.getBoundingClientRect();
-    return event.clientX < r.left + r.width / 2;
-  });
-  if (before) {
-    if (dragged.nextElementSibling !== before) appList.insertBefore(dragged, before);
-  } else {
-    const last = others.at(-1);
-    if (last && last.nextElementSibling !== dragged) last.after(dragged);
+  // The dragged item swaps places once its centre crosses a neighbour's centre.
+  const centre = event.clientX - drag.grab + dragged.offsetWidth / 2;
+  const before = others.find((b) => centre < inner.left + b.offsetLeft + b.offsetWidth / 2);
+  const last = others.at(-1);
+  if (before && dragged.nextElementSibling !== before) {
+    withGlide(() => appList.insertBefore(dragged, before), dragged);
+  } else if (!before && last && last.nextElementSibling !== dragged) {
+    withGlide(() => last.after(dragged), dragged);
   }
+  // The item itself follows the pointer inside the Dock.
+  const offset = dragOffset(event.clientX, drag.grab, inner.left + dragged.offsetLeft, dragged.offsetWidth, inner);
+  dragged.style.translate = `${offset}px 0`;
 });
 appList.addEventListener("pointerup", (event) => {
   if (drag && event.pointerId === drag.pointerId) finishDrag(true);
@@ -586,6 +818,48 @@ function applyAppearance(config: ArcConfig): void {
   stopFollowingTheme();
   stopFollowingTheme = applyTheme(config.appearance.theme);
   applyReducedMotion(config.appearance.reduceMotion);
+  alignment = config.dock.alignment;
+}
+
+// ---- reveal (E5: Dock reveal uses the slow duration) ------------------------
+
+/** If Windows never reports the window as shown, reveal anyway after this. */
+const REVEAL_FALLBACK_MS = 2000;
+let revealFallback: ReturnType<typeof setTimeout> | undefined;
+
+/** Hidden by Windows (full-screen app): appear again with the reveal. */
+function conceal(): void {
+  clearTimeout(revealFallback);
+  clearTimeout(revealTimer);
+  dock.classList.add("is-concealed");
+}
+
+/**
+ * WebView2 output reaches the screen 100–300 ms after Windows shows the
+ * window (measured on Windows 11 26300, software rendering). The page keeps
+ * running meanwhile, so an animation started at once would finish unseen.
+ */
+const REVEAL_SETTLE_MS = 300;
+let revealTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The window is on screen: the Dock rises into place. */
+function reveal(): void {
+  clearTimeout(revealFallback);
+  clearTimeout(revealTimer);
+  if (!dock.classList.contains("is-concealed")) return;
+  revealTimer = setTimeout(() => {
+    if (!dock.classList.contains("is-concealed")) return;
+    dock.classList.remove("is-concealed");
+    animate(
+      dock,
+      [
+        { opacity: 0, translate: "0 12px" },
+        { opacity: 1, translate: "0 0" },
+      ],
+      "slow",
+      "emphasized",
+    );
+  }, REVEAL_SETTLE_MS);
 }
 
 function applyDockState(state: DockState): void {
@@ -631,6 +905,7 @@ async function main(): Promise<void> {
   });
 
   await arc.onSystemStatus(renderSystem);
+  await arc.onDockVisibility((visible) => (visible ? reveal() : conceal()));
 
   const [config, state, status] = await Promise.all([
     arc.getConfig(),
@@ -651,9 +926,12 @@ async function main(): Promise<void> {
     Promise.all([document.fonts.ready, decodeIcons()]),
     new Promise((resolve) => setTimeout(resolve, FIRST_PAINT_TIMEOUT_MS)),
   ]);
+  // Laid out but transparent until ARC Core reports the window as shown.
+  conceal();
   dock.hidden = false;
   ready = true;
   scheduleLayout();
+  revealFallback = setTimeout(reveal, REVEAL_FALLBACK_MS);
 }
 
 main().catch((e: unknown) => {

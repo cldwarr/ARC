@@ -68,3 +68,27 @@ describe("sameLayout", () => {
     expect(sameLayout(a, computeLayout({ ...settled, width: 301 }, metrics, []))).toBe(false);
   });
 });
+
+describe("computeLayout with a width step", () => {
+  const stepped = { ...metrics, widthStep: 96 };
+
+  it("rounds the window width up to the step and centres the Dock", () => {
+    const layout = computeLayout({ x: 0, y: 48, width: 300, height: 56 }, stepped, []);
+    expect(layout.windowWidth).toBe(576); // 300 + 192 = 492 → 6 × 96
+    expect(layout.dock).toEqual({ x: 138, y: 48, width: 300, height: 56 });
+  });
+
+  it("keeps the window width when the Dock changes inside one step", () => {
+    const a = computeLayout({ x: 0, y: 48, width: 300, height: 56 }, stepped, []);
+    const b = computeLayout({ x: 0, y: 48, width: 344, height: 56 }, stepped, []);
+    expect(b.windowWidth).toBe(a.windowWidth);
+    expect(b.dock.x).toBe(116);
+  });
+
+  it("covers a fractional Dock with whole pixels", () => {
+    const layout = computeLayout({ x: 0, y: 48, width: 300.5, height: 56 }, stepped, []);
+    // Centred at 137.75 … 438.25.
+    expect(layout.dock.x).toBe(137);
+    expect(layout.dock.x + layout.dock.width).toBe(439);
+  });
+});
