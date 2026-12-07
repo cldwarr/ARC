@@ -57,6 +57,9 @@ struct DockWindow {
     reserved: Option<PxRect>,
     /// Hidden because a full-screen app covers its monitor.
     fullscreen_hidden: bool,
+    /// Hidden while a shell surface (Start, Search, notification centre)
+    /// overlaps it.
+    shell_hidden: bool,
 }
 
 /// Native-side Dock state. Not persisted.
@@ -115,7 +118,7 @@ pub fn any_visible(app: &AppHandle) -> bool {
         .dock()
         .windows
         .values()
-        .any(|w| !w.fullscreen_hidden)
+        .any(|w| !w.fullscreen_hidden && !w.shell_hidden)
 }
 
 /// Sends `event` to every Dock window.
@@ -252,6 +255,7 @@ fn create(app: &AppHandle, label: &str, monitor: &MonitorInfo) -> anyhow::Result
             shown: false,
             reserved: None,
             fullscreen_hidden: false,
+            shell_hidden: false,
         },
     );
     Ok(())
@@ -341,7 +345,7 @@ pub fn apply_layout(app: &AppHandle, label: &str, layout: DockLayout) -> anyhow:
     // Region first, so the full rectangle is never visible for a frame.
     window::set_region(raw, &shapes)?;
     let w = placement.window;
-    let show = !entry.shown && !entry.fullscreen_hidden;
+    let show = !entry.shown && !entry.fullscreen_hidden && !entry.shell_hidden;
     window::place_topmost(raw, w.x, w.y, w.width, w.height, show)?;
     if show {
         entry.shown = true;
@@ -402,7 +406,48 @@ fn on_fullscreen(app: &AppHandle, open: bool) {
         }
     }
     drop(dock);
+    if open {
+        crate::preview::hide(app);
+    }
     reposition_all(app);
+    crate::widgets::follow_docks(app);
+}
+
+fn overlaps(a: PxRect, b: PxRect) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/// A shell surface opened (`Some`, its rectangle) or closed (`None`). Windows
+/// draws Start, Search and the notification centre at fixed places through
+/// composition, so they cannot move above the Dock; Docks they overlap step
+/// aside until they close, like for a full-screen app.
+pub fn on_shell_surface(app: &AppHandle, surface: Option<PxRect>) {
+    let state = app.state::<AppState>();
+    let mut dock = state.dock();
+    let mut reveal = false;
+    for (label, entry) in &mut dock.windows {
+        let covered = surface
+            .zip(win::rect(entry.hwnd))
+            .is_some_and(|(s, d)| overlaps(s, d));
+        if covered && !entry.shell_hidden {
+            tracing::debug!(label, "shell surface over ARC Dock; hiding");
+            entry.shell_hidden = true;
+            window::hide(entry.hwnd);
+            let _ = app.emit_to(label.as_str(), events::DOCK_VISIBILITY, false);
+        } else if !covered && entry.shell_hidden {
+            tracing::debug!(label, "shell surface closed; showing ARC Dock");
+            entry.shell_hidden = false;
+            entry.shown = false; // the next placement shows it again
+            reveal = true;
+        }
+    }
+    drop(dock);
+    if surface.is_some() {
+        crate::preview::hide(app);
+    }
+    if reveal {
+        reposition_all(app);
+    }
     crate::widgets::follow_docks(app);
 }
 
@@ -490,6 +535,22 @@ pub fn take_focus(app: &AppHandle, label: &str) -> anyhow::Result<()> {
         return Err(err.into());
     }
     Ok(())
+}
+
+/// The Dock window's screen rectangle and its monitor (window previews are
+/// placed from them).
+pub fn window_frame(app: &AppHandle, label: &str) -> Option<(PxRect, MonitorInfo)> {
+    let (hwnd, device) = {
+        let state = app.state::<AppState>();
+        let dock = state.dock();
+        let entry = dock.windows.get(label)?;
+        (entry.hwnd, entry.device.clone())
+    };
+    let rect = win::rect(hwnd)?;
+    let monitor = display::monitors()
+        .into_iter()
+        .find(|m| m.device == device)?;
+    Some((rect, monitor))
 }
 
 /// A Dock is the active window although no menu is open: Windows handed it

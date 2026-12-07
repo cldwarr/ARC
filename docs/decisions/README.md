@@ -13,6 +13,7 @@
 | [0009](0009-design-token-layer.md) | Слой дизайн-токенов и расширения | Accepted |
 | [0010](0010-supported-os-versions.md) | Минимальные версии Windows | Accepted |
 | [0011](0011-widget-sdk-v1.md) | ARC Widgets SDK v1 и рантайм провайдеров | Accepted |
+| [0012](0012-window-previews-and-shell-surfaces.md) | Превью окон, системные окна рядом с Dock, «Завершить задачу» | Accepted |
 
 Шаблон: Контекст → Решение → Альтернативы → Последствия. Статусы: Proposed →
 Accepted / Rejected / Superseded by ADR-XXXX.

@@ -157,6 +157,8 @@ function tooltipDelayMs(): number {
 function showTooltip(anchor: HTMLElement): void {
   const text = anchor.dataset["tooltip"];
   if (!text || !menu.hidden || drag?.active) return;
+  // Running apps show window previews instead (E11).
+  if (anchor.dataset["preview"] === "true") return;
   // Moving between items while a tooltip is open switches without animation.
   const appearing = tooltip.hidden;
   tooltipFade?.cancel();
@@ -224,6 +226,57 @@ function bindTooltip(anchor: HTMLElement): void {
 
 dock.addEventListener("pointerleave", hideTooltip);
 
+// ---- window previews (E11, ADR-0012) ----------------------------------------
+
+/** A preview is open or was asked for; ARC Core reports when it hides. */
+let previewOpen = false;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+function previewDelayMs(): number {
+  const ms = timeToken("--arc-preview-delay");
+  return ms > 0 ? ms : 400;
+}
+
+function requestPreview(view: ItemView): void {
+  clearTimeout(previewTimer);
+  if (view.item.windows.length === 0 || !menu.hidden || drag?.active) return;
+  previewOpen = true;
+  hideTooltip();
+  arc
+    .previewShow({ key: view.item.key, anchor: rectOf(view.button), dockTop: restingRect(dock).y })
+    .catch((e: unknown) => void arc.log("warn", `preview_show failed: ${String(e)}`));
+}
+
+/** The pointer left the running apps: the preview hides unless it is reached. */
+function leavePreview(now: boolean): void {
+  clearTimeout(previewTimer);
+  if (!previewOpen) return;
+  if (now) previewOpen = false;
+  arc.previewLeave(now).catch(() => undefined);
+}
+
+function bindPreview(view: ItemView): void {
+  view.button.addEventListener("pointerenter", () => {
+    clearTimeout(previewTimer);
+    if (view.item.windows.length === 0) {
+      leavePreview(false);
+      return;
+    }
+    // Moving from one app to another swaps the preview at once (no delay,
+    // no appear animation); the first one waits like a tooltip.
+    if (previewOpen) requestPreview(view);
+    else previewTimer = setTimeout(() => requestPreview(view), previewDelayMs());
+  });
+  view.button.addEventListener("pointerleave", (event) => {
+    const next = event.relatedTarget;
+    if (next instanceof Element && next.closest(".dock-app")) return; // its enter decides
+    leavePreview(false);
+  });
+  view.button.addEventListener("pointerdown", () => leavePreview(true));
+}
+
+dock.addEventListener("pointerleave", () => leavePreview(false));
+
 function flashFailure(button: HTMLElement): void {
   button.classList.remove("is-failed");
   void button.offsetWidth; // restart the animation
@@ -263,6 +316,13 @@ function menuEntries(item: TaskbarItem): MenuEntry[] {
       // Windows passes activation on as usual instead of leaving it on the Dock.
       restoreFocus: true,
     });
+    // As on the Windows taskbar: terminates the app, unsaved work is lost.
+    // ARC Core refuses Explorer and system processes (the item flashes).
+    entries.push({
+      label: "Завершить задачу",
+      run: () => arc.taskbarEndTask(item.key),
+      restoreFocus: true,
+    });
   }
   return entries;
 }
@@ -272,6 +332,7 @@ function menuItems(): HTMLButtonElement[] {
 }
 
 function openMenu(item: TaskbarItem, anchor: HTMLElement): void {
+  leavePreview(true);
   closeMenu(false);
   finishMenuClose();
   hideTooltip();
@@ -412,6 +473,7 @@ function createView(item: TaskbarItem): ItemView {
   );
   const view: ItemView = { item, button, img };
   bindTooltip(button);
+  bindPreview(view);
   button.addEventListener("click", () => {
     if (suppressClick) return;
     if (!view.item.available && view.item.windows.length === 0) return flashFailure(button);
@@ -440,6 +502,7 @@ function updateView(view: ItemView, item: TaskbarItem, foreground: number | unde
   const label = itemLabel(item);
   const state = indicatorState(item, foreground);
   view.button.dataset["tooltip"] = label;
+  view.button.dataset["preview"] = String(item.windows.length > 0);
   view.button.dataset["indicator"] = state;
   view.button.dataset["attention"] = String(needsAttention(item));
   view.button.dataset["pinned"] = String(item.pinId !== undefined);
@@ -970,6 +1033,9 @@ async function main(): Promise<void> {
 
   await arc.onSystemStatus(renderSystem);
   await arc.onDockVisibility((visible) => (visible ? reveal() : conceal()));
+  await arc.onPreviewHidden(() => {
+    previewOpen = false;
+  });
 
   const [config, state, status] = await Promise.all([
     arc.getConfig(),

@@ -142,7 +142,57 @@ pub fn is_taskbar_window(raw: RawHwnd) -> bool {
             }
         }
     }
-    !is_cloaked(h)
+    if is_cloaked(h) {
+        return false;
+    }
+    let mut pid = 0u32;
+    // SAFETY: `pid` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    let exe = open_process(pid).as_ref().and_then(process_image);
+    !is_shell_surface(&class_name(h), exe.as_deref())
+}
+
+/// The on-screen rectangle of a shell surface (Start, Search, notification
+/// centre…) when `raw` is one and is open; `None` otherwise. ARC Dock hides
+/// while such a surface overlaps it: Windows draws them through composition,
+/// so they cannot be moved above the Dock (spike, 2026-12-08).
+pub fn open_shell_surface(raw: RawHwnd) -> Option<crate::PxRect> {
+    let h = hwnd(raw);
+    // SAFETY: reads window state only; stale handles just fail.
+    if !unsafe { IsWindowVisible(h).as_bool() } || is_cloaked(h) {
+        return None;
+    }
+    let mut pid = 0u32;
+    // SAFETY: `pid` is a valid out pointer.
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    let exe = open_process(pid).as_ref().and_then(process_image);
+    if !is_shell_surface(&class_name(h), exe.as_deref()) {
+        return None;
+    }
+    rect(raw).filter(|r| r.width() > 0 && r.height() > 0)
+}
+
+/// Shell surfaces that look like app windows while open: Start, Search,
+/// notification centre and calendar, quick settings, touch keyboard, lock
+/// screen. The Windows taskbar never shows them. Real UWP apps live inside
+/// an `ApplicationFrameWindow`, so a top-level `CoreWindow` is always the shell.
+pub fn is_shell_surface(class: &str, exe_path: Option<&str>) -> bool {
+    const SHELL_HOSTS: &[&str] = &[
+        "shellexperiencehost.exe",
+        "startmenuexperiencehost.exe",
+        "searchhost.exe",
+        "searchapp.exe",
+        "searchui.exe",
+        "shellhost.exe",
+        "textinputhost.exe",
+        "lockapp.exe",
+    ];
+    if class == "Windows.UI.Core.CoreWindow" {
+        return true;
+    }
+    exe_path
+        .and_then(|p| p.rsplit(['\\', '/']).next())
+        .is_some_and(|file| SHELL_HOSTS.iter().any(|h| file.eq_ignore_ascii_case(h)))
 }
 
 /// The window that owns `raw` at the top of its owner chain (e.g. Notepad
@@ -390,9 +440,144 @@ pub fn close(raw_hwnd: RawHwnd) -> Result<(), PlatformError> {
     .map_err(|e| PlatformError::win32("PostMessageW", e))
 }
 
+/// Processes "End task" must never terminate: the shell (Explorer, the UWP
+/// frame host that holds every Store app, shell surfaces) and session
+/// infrastructure. Killing Explorer would take the user's desktop with it.
+const PROTECTED_IMAGES: &[&str] = &[
+    "explorer.exe",
+    "applicationframehost.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+    "shellhost.exe",
+    "textinputhost.exe",
+    "lockapp.exe",
+    "sihost.exe",
+    "dwm.exe",
+    "csrss.exe",
+    "winlogon.exe",
+    "wininit.exe",
+    "services.exe",
+    "lsass.exe",
+    "smss.exe",
+    "svchost.exe",
+    "fontdrvhost.exe",
+    "ctfmon.exe",
+    "taskhostw.exe",
+    "runtimebroker.exe",
+];
+
+/// Why "End task" refuses a process, or `None` when it may proceed. Pure
+/// part of [`end_task`]; the live checks (critical flag, session) follow.
+pub fn end_task_refusal(pid: u32, own_pid: u32, exe_path: Option<&str>) -> Option<&'static str> {
+    if pid == 0 || pid == 4 {
+        return Some("system process");
+    }
+    if pid == own_pid {
+        return Some("ARC itself");
+    }
+    let Some(path) = exe_path else {
+        return Some("process image unknown");
+    };
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    PROTECTED_IMAGES
+        .iter()
+        .any(|p| file.eq_ignore_ascii_case(p))
+        .then_some("protected Windows process")
+}
+
+/// Terminates the process behind a taskbar window, like "End task" on the
+/// Windows taskbar. Refuses ARC itself, Explorer and other shell or system
+/// processes, critical processes and processes of other sessions.
+pub fn end_task(pid: u32) -> Result<(), PlatformError> {
+    use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, IsProcessCritical, PROCESS_TERMINATE, TerminateProcess,
+    };
+
+    let refused = |why: &str| PlatformError::win32("end_task", format!("refused: {why}"));
+    // SAFETY: no arguments.
+    let own = unsafe { GetCurrentProcessId() };
+    let image = open_process(pid).as_ref().and_then(process_image);
+    if let Some(why) = end_task_refusal(pid, own, image.as_deref()) {
+        return Err(refused(why));
+    }
+    let (mut own_session, mut session) = (0u32, u32::MAX);
+    // SAFETY: valid out pointers; failures leave the sentinel values.
+    unsafe {
+        let _ = ProcessIdToSessionId(own, &mut own_session);
+        let _ = ProcessIdToSessionId(pid, &mut session);
+    }
+    if session != own_session {
+        return Err(refused("another session"));
+    }
+    // SAFETY: the handle is owned by ProcessHandle and closed on drop; the
+    // critical flag is read into a valid BOOL.
+    unsafe {
+        let process = OpenProcess(
+            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
+        .map(ProcessHandle)
+        .map_err(|e| PlatformError::win32("OpenProcess", e))?;
+        let mut critical = BOOL(0);
+        if IsProcessCritical(process.0, &mut critical).is_err() || critical.as_bool() {
+            return Err(refused("critical process"));
+        }
+        // Exit code 1, as Task Manager uses.
+        TerminateProcess(process.0, 1).map_err(|e| PlatformError::win32("TerminateProcess", e))
+    }
+}
+
+/// The process "End task" acts on for a window: the app's own process, also
+/// for Store apps inside an ApplicationFrameHost frame. `None` if it vanished.
+pub fn app_process_id(raw_hwnd: RawHwnd) -> Option<u32> {
+    describe(raw_hwnd).map(|info| info.process_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn end_task_never_targets_the_shell_or_arc() {
+        let own = 1234;
+        assert!(end_task_refusal(0, own, Some(r"C:\x.exe")).is_some());
+        assert!(end_task_refusal(4, own, Some(r"C:\x.exe")).is_some());
+        assert!(end_task_refusal(own, own, Some(r"D:\ARC\arc.exe")).is_some());
+        assert!(end_task_refusal(99, own, None).is_some());
+        assert!(end_task_refusal(99, own, Some(r"C:\Windows\explorer.exe")).is_some());
+        assert!(end_task_refusal(99, own, Some(r"C:\WINDOWS\EXPLORER.EXE")).is_some());
+        assert!(
+            end_task_refusal(
+                99,
+                own,
+                Some(r"C:\Windows\System32\ApplicationFrameHost.exe")
+            )
+            .is_some()
+        );
+        assert!(end_task_refusal(99, own, Some(r"C:\Windows\System32\svchost.exe")).is_some());
+        assert_eq!(
+            end_task_refusal(99, own, Some(r"C:\Windows\notepad.exe")),
+            None
+        );
+        assert_eq!(
+            end_task_refusal(
+                99,
+                own,
+                Some(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn end_task_refuses_this_process() {
+        assert!(end_task(std::process::id()).is_err());
+        assert!(end_task(4).is_err());
+    }
 
     #[test]
     fn window_ids_round_trip_with_sign_extension() {
@@ -400,6 +585,31 @@ mod tests {
             let id = window_id(RawHwnd(value));
             assert_eq!(from_window_id(id), RawHwnd(value));
         }
+    }
+
+    #[test]
+    fn shell_surfaces_are_not_apps() {
+        let sys =
+            r"C:\Windows\SystemApps\ShellExperienceHost_cw5n1h2txyewy\ShellExperienceHost.exe";
+        assert!(is_shell_surface("Windows.UI.Core.CoreWindow", None));
+        assert!(is_shell_surface("Anything", Some(sys)));
+        assert!(is_shell_surface(
+            "Xaml",
+            Some(r"C:\Windows\SystemApps\X\StartMenuExperienceHost.exe")
+        ));
+        assert!(!is_shell_surface(
+            "ApplicationFrameWindow",
+            Some(r"C:\Windows\System32\ApplicationFrameHost.exe")
+        ));
+        assert!(!is_shell_surface(
+            "Notepad",
+            Some(r"C:\Windows\notepad.exe")
+        ));
+        assert!(!is_shell_surface(
+            "CabinetWClass",
+            Some(r"C:\Windows\explorer.exe")
+        ));
+        assert!(!is_shell_surface("Chrome_WidgetWin_1", None));
     }
 
     #[test]

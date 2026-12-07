@@ -15,6 +15,9 @@ import type { IpcError } from "@contracts/IpcError";
 import type { TaskbarDelta } from "@contracts/TaskbarDelta";
 import type { TaskbarSnapshot } from "@contracts/TaskbarSnapshot";
 import type { LogLevel } from "@contracts/LogLevel";
+import type { PreviewContent } from "@contracts/PreviewContent";
+import type { PreviewLayout } from "@contracts/PreviewLayout";
+import type { PreviewRequest } from "@contracts/PreviewRequest";
 import type { ReplacementLevel } from "@contracts/ReplacementLevel";
 import type { SystemStatus } from "@contracts/SystemStatus";
 import type { SystemSurface } from "@contracts/SystemSurface";
@@ -34,6 +37,8 @@ export const Events = {
   dockVisibility: "arc://dock/visibility",
   widgetData: "arc://widgets/data",
   widgetInstances: "arc://widgets/instances",
+  previewContent: "arc://preview/content",
+  previewHidden: "arc://preview/hidden",
 } as const;
 
 export class ArcIpcError extends Error {
@@ -75,6 +80,13 @@ export const arc = {
   taskbarClick: (key: string) => call<void>("taskbar_click", { key }),
   taskbarLaunch: (key: string) => call<void>("taskbar_launch", { key }),
   taskbarClose: (key: string) => call<void>("taskbar_close", { key }),
+  taskbarEndTask: (key: string) => call<void>("taskbar_end_task", { key }),
+  previewShow: (request: PreviewRequest) => call<void>("preview_show", { request }),
+  previewLeave: (now: boolean) => call<void>("preview_leave", { now }),
+  previewLayout: (layout: PreviewLayout) => call<void>("preview_layout", { layout }),
+  previewHover: (inside: boolean) => call<void>("preview_hover", { inside }),
+  previewActivate: (id: number) => call<void>("preview_activate", { id }),
+  previewClose: (id: number) => call<void>("preview_close", { id }),
   taskbarPin: (key: string) => call<ArcConfig>("taskbar_pin", { key }),
   dockUnpin: (id: string) => call<ArcConfig>("dock_unpin", { id }),
   dockReorderPins: (ids: string[]) => call<ArcConfig>("dock_reorder_pins", { ids }),
@@ -119,6 +131,13 @@ export const arc = {
     listen<WidgetData>(Events.widgetData, (event) => handler(event.payload)),
   onWidgetInstances: (handler: (instances: WidgetInstance[]) => void): Promise<UnlistenFn> =>
     listen<WidgetInstance[]>(Events.widgetInstances, (event) => handler(event.payload)),
+  /** Only for the preview window and the Docks (`emit_to` their labels). */
+  onPreviewContent: (handler: (content: PreviewContent) => void): Promise<UnlistenFn> =>
+    getCurrentWebviewWindow().listen<PreviewContent>(Events.previewContent, (event) =>
+      handler(event.payload),
+    ),
+  onPreviewHidden: (handler: () => void): Promise<UnlistenFn> =>
+    getCurrentWebviewWindow().listen(Events.previewHidden, () => handler()),
   /** Only for the Dock window itself (`emit_to` its label). */
   onDockVisibility: (handler: (visible: boolean) => void): Promise<UnlistenFn> =>
     getCurrentWebviewWindow().listen<boolean>(Events.dockVisibility, (event) =>

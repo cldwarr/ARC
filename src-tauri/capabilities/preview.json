@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "preview",
+  "description": "ARC Dock window previews: reads the theme, reports the card layout, and activates or closes only the windows it currently shows.",
+  "windows": ["preview"],
+  "permissions": [
+    "core:event:default",
+    "allow-get-config",
+    "allow-log-from-frontend",
+    "allow-preview-layout",
+    "allow-preview-hover",
+    "allow-preview-activate",
+    "allow-preview-close"
+  ]
+}

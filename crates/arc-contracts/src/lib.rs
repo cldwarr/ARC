@@ -13,6 +13,7 @@ mod app;
 mod config;
 mod dock;
 mod error;
+mod preview;
 mod system;
 mod taskbar;
 mod widget;
@@ -24,6 +25,7 @@ pub use config::{
 };
 pub use dock::{DockLayout, DockOverlay, DockPinnedItem, DockState, RectDip};
 pub use error::{ErrorCode, IpcError};
+pub use preview::{PreviewContent, PreviewLayout, PreviewRequest, PreviewSlot, PreviewWindow};
 pub use system::{
     BatteryStatus, GuardStatus, NetworkConnectivity, NetworkKind, NetworkStatus, SystemStatus,
     SystemSurface, VolumeStatus,
@@ -56,4 +58,9 @@ pub mod events {
     /// Emitted when the set of widget instances changed; payload:
     /// `Vec<`[`crate::WidgetInstance`]`>`.
     pub const WIDGET_INSTANCES: &str = "arc://widgets/instances";
+    /// Emitted to the preview window with what to show; payload:
+    /// [`crate::PreviewContent`].
+    pub const PREVIEW_CONTENT: &str = "arc://preview/content";
+    /// Emitted to the preview window before ARC Core hides it.
+    pub const PREVIEW_HIDDEN: &str = "arc://preview/hidden";
 }

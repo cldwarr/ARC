@@ -172,12 +172,29 @@ pub fn system_set_muted(
 }
 
 #[tauri::command]
-pub fn open_system_surface(surface: SystemSurface, window: WebviewWindow) -> Result<(), IpcError> {
+pub fn open_system_surface(
+    surface: SystemSurface,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), IpcError> {
     require_dock(&window)?;
     let target = match surface {
         SystemSurface::QuickSettings => WindowsSurface::QuickSettings,
         SystemSurface::Notifications => WindowsSurface::Notifications,
-        SystemSurface::Tray => WindowsSurface::NotificationArea,
+        SystemSurface::Tray => {
+            // UI Automation needs COM and may wait on Explorer: shell worker.
+            let queued = state.shell.submit(|| {
+                match arc_platform_windows::tray_overflow::open_hidden_icons() {
+                    Ok(true) => return,
+                    Ok(false) => tracing::debug!("no hidden-icons button; using Win+B"),
+                    Err(err) => tracing::warn!(error = %err, "hidden icons via UIA failed"),
+                }
+                if let Err(err) = input::open(WindowsSurface::NotificationArea) {
+                    tracing::warn!(error = %err, "could not focus the notification area");
+                }
+            });
+            return queued.map_err(internal);
+        }
     };
     input::open(target).map_err(|err| {
         tracing::warn!(error = %err, ?surface, "could not open a Windows surface");

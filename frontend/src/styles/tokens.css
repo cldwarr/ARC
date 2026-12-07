@@ -127,6 +127,19 @@
   --arc-widget-button: 28px;
   --arc-widget-glyph: 16px;
 
+  /* ---- E11: window previews (ADR-0012) -------------------------------- */
+  --arc-preview-delay: 400ms; /* hover time before the first preview */
+  --arc-preview-thumb-height: 128px;
+  --arc-preview-thumb-min: 96px;
+  --arc-preview-thumb-max: 240px;
+  --arc-preview-gap: var(--spacing-xxs);
+  --arc-preview-padding: var(--spacing-xs);
+  --arc-preview-margin: var(--spacing-md);
+  --arc-preview-title-height: 28px;
+  --arc-preview-icon: 16px;
+  --arc-preview-radius: var(--rounded-md);
+  --arc-preview-tile-radius: var(--rounded-sm);
+
   /* ---- E8: tooltip ---------------------------------------------------- */
   --arc-tooltip-fill: rgb(39 39 41 / 0.95); /* tile-1 @ 95%, both themes */
   --arc-tooltip-text: var(--color-body-on-dark);
@@ -145,9 +158,11 @@
   --arc-menu-max-width: 320px;
 
   /* ---- E6: app indicators --------------------------------------------- */
-  --arc-indicator-size: 4px;
+  /* A short line at the tile's bottom edge, clear of the icon (like Win11). */
+  --arc-indicator-size: 6px; /* running: length */
+  --arc-indicator-thickness: 3px;
   --arc-indicator-active-width: 16px;
-  --arc-indicator-offset: 3px;
+  --arc-indicator-offset: 1px; /* the icon starts 6px above the tile edge */
   --arc-indicator-pulse: 600ms;
 
   /* ---- E2: frosted material (CSS fallback; DWM backdrop on Win11) ----- */
@@ -173,6 +188,7 @@
   --focus-ring: var(--color-primary-focus);
   --arc-hairline: rgb(0 0 0 / 0.08); /* E3 variant A */
   --arc-hover-fill: rgb(29 29 31 / 0.06); /* E4: ink @ 6% */
+  --arc-active-fill: rgb(29 29 31 / 0.05); /* E6: tile under the foreground app */
   --arc-selected-fill: var(--color-canvas);
 }
 
@@ -193,6 +209,7 @@
   --focus-ring: var(--color-primary-on-dark);
   --arc-hairline: rgb(255 255 255 / 0.1); /* E3 variant A */
   --arc-hover-fill: rgb(255 255 255 / 0.1); /* E4 */
+  --arc-active-fill: rgb(255 255 255 / 0.07); /* E6 */
   --arc-selected-fill: var(--color-surface-tile-2);
 }
 

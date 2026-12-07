@@ -144,7 +144,7 @@ GPU), которые WebView2 разделяет между окнами одн�
 | `panel` | 0–N (по одному на открытую/закреплённую Expanded-панель) | прозрачное, topmost, активируемое | Виджетам нужен ввод с клавиатуры (Notes) |
 | `launcher` | 0–1, создаётся лениво | активируемое | Поиск с клавиатуры |
 | `studio` | 0–1, создаётся при открытии и **уничтожается** при закрытии | обычное окно с рамкой | Экономия памяти: настройки открывают редко |
-| `preview` | 0–1 | нативный HWND-хост DWM-thumbnail | DWM-превью рисуется поверх веб-контента, его нельзя смешать с HTML |
+| `preview` | 1, создаётся при старте скрытым | прозрачное, topmost, `WS_EX_NOACTIVATE`, регион по карточке; WebView рисует карточку, DWM — миниатюры поверх (ADR-0012) | DWM-превью рисуется поверх веб-контента, его нельзя смешать с HTML |
 
 **Почему `WS_EX_NOACTIVATE` критичен** (🧪 нужен прототип с WebView2): классическая
 проблема альтернативных панелей — к моменту обработки клика по иконке активного
@@ -226,7 +226,7 @@ pub enum WindowAction { Activate, Minimize, Restore, Close }
 | Идентичность приложения | `SHGetPropertyStoreForWindow` → `PKEY_AppUserModel_ID`; `GetApplicationUserModelId` для упакованных процессов; fallback `QueryFullProcessImageNameW` | 📘; 🧪 UWP через `ApplicationFrameHost.exe` |
 | Иконки | `IShellItemImageFactory` (exe и `shell:AppsFolder\<AUMID>`), `WM_GETICON` | 📘 |
 | Активация | `SetForegroundWindow`, `ShowWindow(SW_RESTORE)`, `WM_SYSCOMMAND SC_MINIMIZE/SC_CLOSE` | 📘; ограничения foreground lock снимаются тем, что ввод пришёл в наш процесс |
-| Превью окон | `DwmRegisterThumbnail` в отдельное окно `preview` | 📘; 🧪 |
+| Превью окон | `DwmRegisterThumbnail` в отдельное окно `preview` | 📘; ✅ проверено вживую 2026-12-08 (в том числе свёрнутые окна) |
 | Мониторы/DPI | `EnumDisplayMonitors`, `GetMonitorInfoW` (`rcWork`), `GetDpiForMonitor`, `WM_DISPLAYCHANGE`, `WM_DPICHANGED`; Per-Monitor V2 | 📘 |
 | Рабочая область | `SHAppBarMessage` (`ABM_NEW/QUERYPOS/SETPOS`) — опционально, режим «резервировать место» | 📘 |
 | Рестарт Explorer | `RegisterWindowMessageW("TaskbarCreated")` | 📘 |

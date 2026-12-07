@@ -279,7 +279,7 @@ body {
   left: 50%;
   bottom: var(--arc-indicator-offset);
   width: var(--arc-indicator-size);
-  height: var(--arc-indicator-size);
+  height: var(--arc-indicator-thickness);
   margin-left: calc(var(--arc-indicator-size) / -2);
   border-radius: var(--rounded-pill);
   background: var(--text-primary);
@@ -293,6 +293,15 @@ body {
 .dock-app[data-indicator="running"] .dock-indicator,
 .dock-app[data-indicator="active"] .dock-indicator {
   opacity: 1;
+}
+
+/* The foreground app sits on a neutral tile, as on the Windows taskbar. */
+.dock-app[data-indicator="active"] {
+  background: var(--arc-active-fill);
+}
+
+.dock-app[data-indicator="active"]:hover {
+  background: var(--arc-hover-fill);
 }
 
 .dock-app[data-indicator="active"] .dock-indicator {

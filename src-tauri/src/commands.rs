@@ -18,6 +18,7 @@ use crate::state::AppState;
 use crate::taskbar::TaskbarService;
 use crate::{dock, studio};
 
+pub mod preview;
 pub mod system;
 pub mod widgets;
 
@@ -141,7 +142,7 @@ pub fn log_from_frontend(level: LogLevel, message: String, window: tauri::Window
 
 // ---- taskbar (Phase 4) ---------------------------------------------------
 
-fn require_dock(window: &WebviewWindow) -> Result<(), IpcError> {
+pub(crate) fn require_dock(window: &WebviewWindow) -> Result<(), IpcError> {
     if dock::is_dock_label(window.label()) {
         Ok(())
     } else {
@@ -203,7 +204,7 @@ fn pin_target(app: &AppHandle, pin_id: &str) -> Option<ShellTarget> {
         .map(|p| dock::shell_target(&p.target))
 }
 
-fn window_action_error(err: impl std::fmt::Display) -> IpcError {
+pub(crate) fn window_action_error(err: impl std::fmt::Display) -> IpcError {
     tracing::warn!(error = %err, "window action failed");
     IpcError::new(ErrorCode::Internal, "Окно не ответило")
 }
@@ -297,6 +298,46 @@ pub fn taskbar_close(
         win::close(win::from_window_id(w.id)).map_err(window_action_error)?;
     }
     Ok(())
+}
+
+/// "End task": terminates the processes behind the item's windows, like the
+/// Windows taskbar's End task. Unsaved work is lost. The platform layer
+/// refuses ARC, Explorer, shell and system processes.
+#[tauri::command]
+pub fn taskbar_end_task(
+    key: String,
+    app: AppHandle,
+    window: WebviewWindow,
+    taskbar: State<'_, TaskbarService>,
+) -> Result<(), IpcError> {
+    require_dock(&window)?;
+    let item = find_item(&taskbar, &key)?;
+    let mut pids: Vec<u32> = item
+        .windows
+        .iter()
+        .filter_map(|w| win::app_process_id(win::from_window_id(w.id)))
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    if pids.is_empty() {
+        return Err(unknown_item(&key));
+    }
+    tracing::info!(key, ?pids, "end task");
+    dock::release_focus(&app, true);
+    let mut failed = None;
+    for pid in pids {
+        if let Err(err) = win::end_task(pid) {
+            tracing::warn!(pid, error = %err, "end task failed");
+            failed = Some(err);
+        }
+    }
+    match failed {
+        None => Ok(()),
+        Some(_) => Err(IpcError::new(
+            ErrorCode::Internal,
+            "Не удалось завершить задачу",
+        )),
+    }
 }
 
 /// A pin id derived from the app name: ASCII letters/digits and dashes,

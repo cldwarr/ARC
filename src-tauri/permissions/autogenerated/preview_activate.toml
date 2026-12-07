@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-activate"
+description = "Enables the preview_activate command without any pre-configured scope."
+commands.allow = ["preview_activate"]
+
+[[permission]]
+identifier = "deny-preview-activate"
+description = "Denies the preview_activate command without any pre-configured scope."
+commands.deny = ["preview_activate"]

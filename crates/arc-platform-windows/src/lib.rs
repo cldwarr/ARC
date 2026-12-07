@@ -33,6 +33,10 @@ pub mod system_status;
 #[cfg(windows)]
 pub mod taskbar;
 #[cfg(windows)]
+pub mod thumbnail;
+#[cfg(windows)]
+pub mod tray_overflow;
+#[cfg(windows)]
 pub mod window;
 #[cfg(windows)]
 pub mod worker;

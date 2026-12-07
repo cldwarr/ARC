@@ -459,6 +459,7 @@ fn run(app: AppHandle, rx: Receiver<Input>, shared: Arc<Mutex<Shared>>, overflow
             .unwrap_or(0),
         "taskbar ready"
     );
+    let mut shell_surface: Option<arc_platform_windows::PxRect> = None;
 
     while let Ok(first) = rx.recv() {
         let mut batch = vec![first];
@@ -518,6 +519,16 @@ fn run(app: AppHandle, rx: Receiver<Input>, shared: Arc<Mutex<Shared>>, overflow
         }
         for h in flashes {
             worker.model.set_flashing(win::window_id(h));
+        }
+        // Start, Search and the notification centre: the Dock steps aside
+        // while one overlaps it (they arrive as foreground or cloak changes).
+        let surface = win::foreground().and_then(win::open_shell_surface);
+        if surface != shell_surface {
+            shell_surface = surface;
+            let app = worker.app.clone();
+            let _ = worker
+                .app
+                .run_on_main_thread(move || dock::on_shell_surface(&app, surface));
         }
         worker.publish();
     }

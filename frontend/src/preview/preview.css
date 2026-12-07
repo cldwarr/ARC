@@ -1,0 +1,123 @@
+/* ARC Dock window previews (E11). Values come only from tokens.css. */
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  min-height: 0;
+  user-select: none;
+  cursor: default;
+}
+
+.preview-card {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  gap: var(--arc-preview-gap);
+  padding: var(--arc-preview-padding);
+  border-radius: var(--arc-preview-radius);
+  border: 1px solid var(--arc-hairline);
+  background: var(--surface-material-opaque);
+  color: var(--text-primary);
+}
+
+.preview-card[hidden] {
+  display: none;
+}
+
+/* The card fades in when the preview opens; DWM fades the thumbnails in
+   step (ARC Core). Moving to another app swaps the content without this. */
+.preview-card.is-appearing {
+  animation: preview-appear var(--arc-dur-fast) var(--arc-ease-standard) both;
+}
+
+@keyframes preview-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+:root[data-reduce-motion="true"] .preview-card.is-appearing {
+  animation: none;
+}
+
+.preview-tile {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  border-radius: var(--arc-preview-tile-radius);
+  background: transparent;
+  text-align: left;
+  transition: background-color var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.preview-tile:hover {
+  background: var(--arc-hover-fill);
+}
+
+.preview-title {
+  height: var(--arc-preview-title-height);
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xxs);
+  padding: 0 var(--spacing-xxs);
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-tracking);
+}
+
+.preview-title img {
+  flex: none;
+  width: var(--arc-preview-icon);
+  height: var(--arc-preview-icon);
+  -webkit-user-drag: none;
+}
+
+.preview-title span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preview-close {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rounded-xs);
+  background: transparent;
+  opacity: 0;
+  transition:
+    opacity var(--arc-dur-fast) var(--arc-ease-standard),
+    background-color var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.preview-tile:hover .preview-close,
+.preview-close:focus-visible {
+  opacity: 1;
+}
+
+.preview-close:hover {
+  background: var(--arc-hover-fill);
+}
+
+.preview-close svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* DWM paints the thumbnail over this box; it shows only around a
+   letterboxed thumbnail and for a window Windows cannot preview. */
+.preview-thumb {
+  border-radius: var(--rounded-xs);
+}

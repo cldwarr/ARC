@@ -23,6 +23,7 @@ export default defineConfig({
       input: {
         studio: here("./frontend/studio.html"),
         dock: here("./frontend/dock.html"),
+        preview: here("./frontend/preview.html"),
       },
     },
   },

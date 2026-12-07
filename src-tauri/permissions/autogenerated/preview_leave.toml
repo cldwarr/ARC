@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-leave"
+description = "Enables the preview_leave command without any pre-configured scope."
+commands.allow = ["preview_leave"]
+
+[[permission]]
+identifier = "deny-preview-leave"
+description = "Denies the preview_leave command without any pre-configured scope."
+commands.deny = ["preview_leave"]

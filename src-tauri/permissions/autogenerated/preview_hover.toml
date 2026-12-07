@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-hover"
+description = "Enables the preview_hover command without any pre-configured scope."
+commands.allow = ["preview_hover"]
+
+[[permission]]
+identifier = "deny-preview-hover"
+description = "Denies the preview_hover command without any pre-configured scope."
+commands.deny = ["preview_hover"]

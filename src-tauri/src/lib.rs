@@ -9,6 +9,7 @@ mod guard;
 mod icons;
 mod logging;
 mod paths;
+mod preview;
 mod state;
 mod studio;
 mod system;
@@ -124,6 +125,13 @@ pub fn run() {
             commands::taskbar_click,
             commands::taskbar_launch,
             commands::taskbar_close,
+            commands::taskbar_end_task,
+            commands::preview::preview_show,
+            commands::preview::preview_leave,
+            commands::preview::preview_layout,
+            commands::preview::preview_hover,
+            commands::preview::preview_activate,
+            commands::preview::preview_close,
             commands::taskbar_pin,
             commands::dock_unpin,
             commands::dock_reorder_pins,
@@ -168,6 +176,7 @@ pub fn run() {
             app.manage(system::SystemService::start(app.handle().clone())?);
             app.manage(taskbar::TaskbarService::start(app.handle().clone())?);
             widgets::start(app.handle());
+            preview::start(app.handle());
             tray::create(app.handle())?;
             dock::sync(app.handle());
             guard::sync(app.handle());
