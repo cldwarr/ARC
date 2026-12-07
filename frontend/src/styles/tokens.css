@@ -107,6 +107,21 @@
   --arc-dock-padding: var(--spacing-xs);
   --arc-dock-radius: var(--rounded-lg);
   --arc-dock-edge-offset: var(--spacing-xs);
+  /* Cell grows with large icons but never below the 44px hit target. */
+  --arc-dock-cell-size: max(var(--arc-dock-cell), calc(var(--arc-dock-icon) + var(--spacing-sm)));
+  --arc-dock-item-radius: var(--rounded-md);
+  --arc-dock-separator-height: 24px;
+  /* Transparent, click-through room around the Dock for tooltips (ADR-0008). */
+  --arc-dock-headroom: 48px;
+  --arc-dock-overhang: 96px;
+
+  /* ---- E8: tooltip ---------------------------------------------------- */
+  --arc-tooltip-fill: rgb(39 39 41 / 0.95); /* tile-1 @ 95%, both themes */
+  --arc-tooltip-text: var(--color-body-on-dark);
+  --arc-tooltip-radius: var(--rounded-sm);
+  --arc-tooltip-padding: 6px var(--spacing-sm);
+  --arc-tooltip-gap: var(--spacing-xs);
+  --arc-tooltip-delay: 500ms;
 
   /* ---- E2: frosted material (CSS fallback; DWM backdrop on Win11) ----- */
   --arc-material-blur: saturate(180%) blur(20px);
@@ -117,6 +132,10 @@
   --surface-card: var(--color-canvas);
   --surface-raised: var(--color-surface-pearl);
   --surface-material: rgb(245 245 247 / 0.8); /* parchment @ 80% (E2) */
+  /* E2 over the DWM acrylic backdrop: a light parchment tint only. */
+  --surface-material-on-backdrop: rgb(245 245 247 / 0.35);
+  /* E2 without a system backdrop (Windows 10, or backdrop unavailable). */
+  --surface-material-opaque: rgb(245 245 247 / 0.94);
   --text-primary: var(--color-ink);
   --text-secondary: var(--color-ink-muted-80);
   --text-tertiary: var(--color-ink-muted-48);
@@ -138,6 +157,8 @@
   --surface-card: var(--color-surface-tile-1);
   --surface-raised: var(--color-surface-tile-2);
   --surface-material: rgb(39 39 41 / 0.8); /* tile-1 @ 80% (E2) */
+  --surface-material-on-backdrop: rgb(39 39 41 / 0.35);
+  --surface-material-opaque: rgb(39 39 41 / 0.94);
   --text-primary: var(--color-body-on-dark);
   --text-secondary: var(--color-body-muted);
   --text-tertiary: var(--color-ink-muted-48);

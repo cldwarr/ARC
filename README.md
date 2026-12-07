@@ -3,9 +3,9 @@
 Плавающая замена панели задач Windows 11 (и Windows 10) с системой интерактивных
 виджетов. Rust + Tauri 2 + TypeScript, дизайн по [`DESIGN-apple.md`](DESIGN-apple.md).
 
-> **Статус: Фаза 2 (фундамент) завершена.** Приложение запускается, живёт в трее,
-> открывает окно ARC Studio с диагностикой и сохраняет настройки. Dock появится в
-> Фазе 3. ARC пока никак не меняет панель задач Windows.
+> **Статус: Фаза 3 (прототип ARC Dock) завершена.** Над панелью задач Windows
+> появляется плавающий ARC Dock: кнопка «Пуск», закреплённые приложения, часы,
+> подсказки. Панель задач Windows не меняется — Dock работает рядом с ней (уровень 0).
 
 ## Семейство ARC
 
@@ -30,6 +30,7 @@
 | [docs/windows-compatibility/](docs/windows-compatibility/README.md) | Матрица ОС, замена панели, трей |
 | [docs/design/arc-design-system.md](docs/design/arc-design-system.md) | Применение DESIGN-apple.md + расширения |
 | [docs/known-limitations.md](docs/known-limitations.md) | Известные ограничения |
+| [docs/performance/baseline.md](docs/performance/baseline.md) | Замеры CPU, памяти и времени запуска по фазам |
 
 ## Требования для сборки
 
@@ -50,8 +51,21 @@
 | `npm run check` | Всё сразу: rustfmt, clippy `-D warnings`, cargo test, актуальность TS-контрактов, tsc, vitest |
 | `npm run contracts` | Перегенерировать TS-типы из `arc-contracts` в `shared/contracts/generated/` |
 
-Запуск: `arc.exe` открывает ARC Studio и добавляет значок ARC в трей. Закрытие окна
-не завершает ARC — выход через меню значка в трее. `arc.exe --safe-mode` — запуск без
+Запуск: `arc.exe` показывает ARC Dock и добавляет значок ARC в трей. ARC Studio
+открывается при первом запуске, при повторном запуске `arc.exe` и из меню значка в
+трее. Закрытие Studio не завершает ARC — выход через меню значка в трее.
+
+ARC Dock включается и выключается в ARC Studio. Закреплённые приложения пока
+задаются в `config.json` (`dock.pinned`). Изменения применяются после перезапуска
+ARC:
+
+```json
+{ "id": "calc", "target": { "kind": "appUserModelId", "id": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" } },
+{ "id": "cmd", "name": "Командная строка", "target": { "kind": "path", "path": "%WINDIR%\\System32\\cmd.exe" } }
+```
+
+`id` — латиница, цифры, `-` и `_`, уникальный. `name` необязателен: по умолчанию
+используется имя, которое показывает Windows. `arc.exe --safe-mode` — запуск без
 изменений панели задач (имеет смысл с Фазы 5). Уровень логов: переменная `ARC_LOG`
 (`ARC_LOG=debug`).
 
@@ -68,10 +82,10 @@
 
 ```
 crates/arc-contracts         типы IPC и конфига → TS-типы
-crates/arc-core              логика без Windows: конфиг, миграции, версии ОС
-crates/arc-platform-windows  единственный крейт с Win32 и unsafe
-src-tauri/                   приложение: окна, команды, трей, логи
-frontend/                    TypeScript + CSS, токены дизайна в styles/tokens.css
+crates/arc-core              логика без Windows: конфиг, миграции, версии ОС, раскладка Dock
+crates/arc-platform-windows  единственный крейт с Win32 и unsafe: окна, оболочка, иконки, ввод
+src-tauri/                   приложение: окна (Dock, Studio), команды, arc-icon://, трей, логи
+frontend/                    TypeScript + CSS: dock.html, studio.html; токены в styles/tokens.css
 shared/contracts/generated/  сгенерированные TS-типы (не править руками)
 ```
 

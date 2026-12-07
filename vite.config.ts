@@ -20,7 +20,10 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     rollupOptions: {
-      input: { studio: here("./frontend/studio.html") },
+      input: {
+        studio: here("./frontend/studio.html"),
+        dock: here("./frontend/dock.html"),
+      },
     },
   },
   test: {

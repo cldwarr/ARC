@@ -56,24 +56,95 @@ pub enum ThemePreference {
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct DockConfig {
+    /// Show ARC Dock. When false the Dock window is destroyed (no memory cost).
+    pub enabled: bool,
     pub alignment: DockAlignment,
     /// Distance between the Dock and the bottom edge of the work area.
     pub edge_offset: u32,
     /// Application icon size inside a 44×44 hit target.
     pub icon_size: u32,
+    /// Pinned applications, in Dock order.
+    pub pinned: Vec<PinnedApp>,
 }
 
 impl DockConfig {
     pub const EDGE_OFFSET_RANGE: std::ops::RangeInclusive<u32> = 0..=64;
-    pub const ICON_SIZE_RANGE: std::ops::RangeInclusive<u32> = 24..=48;
+    pub const ICON_SIZE_RANGE: std::ops::RangeInclusive<u32> = 24..=40;
+    pub const MAX_PINNED: usize = 64;
 }
 
 impl Default for DockConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             alignment: DockAlignment::Center,
             edge_offset: 8,
             icon_size: 32,
+            pinned: PinnedApp::defaults(),
+        }
+    }
+}
+
+/// An application pinned to ARC Dock.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PinnedApp {
+    /// Stable identifier, unique within the Dock (used in icon URLs).
+    pub id: String,
+    /// Display name override. `None` uses the name Windows shows for the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+    pub target: LaunchTarget,
+}
+
+impl PinnedApp {
+    pub const MAX_ID_LEN: usize = 64;
+    pub const MAX_TARGET_LEN: usize = 1024;
+
+    fn aumid(id: &str, aumid: &str) -> Self {
+        Self {
+            id: id.into(),
+            name: None,
+            target: LaunchTarget::AppUserModelId { id: aumid.into() },
+        }
+    }
+
+    /// Applications present on a standard Windows 11 installation. A default
+    /// that is missing on a given machine is shown as unavailable, never faked.
+    pub fn defaults() -> Vec<Self> {
+        vec![
+            Self::aumid("explorer", "Microsoft.Windows.Explorer"),
+            Self::aumid("terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+            Self::aumid("notepad", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"),
+            Self::aumid(
+                "settings",
+                "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+            ),
+        ]
+    }
+}
+
+/// What launching a pinned application opens.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum LaunchTarget {
+    /// An executable, shortcut or document path. Environment variables such
+    /// as `%WINDIR%` are expanded.
+    #[serde(rename_all = "camelCase")]
+    Path { path: String },
+    /// An AppUserModelID (packaged apps and apps registered in Start).
+    #[serde(rename_all = "camelCase")]
+    AppUserModelId { id: String },
+}
+
+impl LaunchTarget {
+    pub fn value(&self) -> &str {
+        match self {
+            Self::Path { path } => path,
+            Self::AppUserModelId { id } => id,
         }
     }
 }
@@ -137,5 +208,40 @@ mod tests {
         assert!(json.get("schemaVersion").is_some());
         assert_eq!(json["dock"]["edgeOffset"], 8);
         assert_eq!(json["taskbar"]["replacementLevel"], "coexist");
+    }
+
+    #[test]
+    fn launch_target_is_tagged_by_kind() {
+        let path = serde_json::to_value(LaunchTarget::Path {
+            path: "C:/a.exe".into(),
+        })
+        .expect("serialize");
+        assert_eq!(
+            path,
+            serde_json::json!({ "kind": "path", "path": "C:/a.exe" })
+        );
+        let aumid = serde_json::to_value(LaunchTarget::AppUserModelId { id: "X!App".into() })
+            .expect("serialize");
+        assert_eq!(
+            aumid,
+            serde_json::json!({ "kind": "appUserModelId", "id": "X!App" })
+        );
+    }
+
+    #[test]
+    fn config_without_pins_gets_default_pins() {
+        let config: ArcConfig =
+            serde_json::from_str(r#"{"schemaVersion":1,"dock":{"iconSize":30}}"#)
+                .expect("deserialize");
+        assert_eq!(config.dock.icon_size, 30);
+        assert_eq!(config.dock.pinned, PinnedApp::defaults());
+        assert!(config.dock.enabled);
+    }
+
+    #[test]
+    fn explicitly_empty_pins_stay_empty() {
+        let config: ArcConfig = serde_json::from_str(r#"{"schemaVersion":1,"dock":{"pinned":[]}}"#)
+            .expect("deserialize");
+        assert!(config.dock.pinned.is_empty());
     }
 }

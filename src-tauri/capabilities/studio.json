@@ -8,6 +8,8 @@
     "allow-get-app-info",
     "allow-get-config",
     "allow-set-theme",
+    "allow-set-dock-enabled",
+    "allow-get-dock-state",
     "allow-log-from-frontend"
   ]
 }

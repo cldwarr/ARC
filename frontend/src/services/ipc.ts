@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AppInfo } from "@contracts/AppInfo";
 import type { ArcConfig } from "@contracts/ArcConfig";
+import type { DockLayout } from "@contracts/DockLayout";
+import type { DockState } from "@contracts/DockState";
 import type { IpcError } from "@contracts/IpcError";
 import type { LogLevel } from "@contracts/LogLevel";
 import type { ThemePreference } from "@contracts/ThemePreference";
@@ -45,6 +47,11 @@ export const arc = {
   getAppInfo: () => call<AppInfo>("get_app_info"),
   getConfig: () => call<ArcConfig>("get_config"),
   setTheme: (theme: ThemePreference) => call<ArcConfig>("set_theme", { theme }),
+  setDockEnabled: (enabled: boolean) => call<ArcConfig>("set_dock_enabled", { enabled }),
+  getDockState: () => call<DockState>("get_dock_state"),
+  dockSetLayout: (layout: DockLayout) => call<void>("dock_set_layout", { layout }),
+  launchPinned: (id: string) => call<void>("launch_pinned", { id }),
+  openStartMenu: () => call<void>("open_start_menu"),
   log: (level: LogLevel, message: string) =>
     call<void>("log_from_frontend", { level, message }).catch(() => {
       // Logging must never throw into callers.

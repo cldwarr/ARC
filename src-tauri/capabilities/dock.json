@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dock",
+  "description": "ARC Dock window: read its state, report layout, launch pins, open Start. Cannot change settings.",
+  "windows": ["dock"],
+  "permissions": [
+    "core:event:default",
+    "allow-get-config",
+    "allow-get-dock-state",
+    "allow-dock-set-layout",
+    "allow-launch-pinned",
+    "allow-open-start-menu",
+    "allow-log-from-frontend"
+  ]
+}

@@ -317,10 +317,10 @@ mod tests {
         .unwrap();
 
         let outcome = store.load().unwrap();
-        assert_eq!(outcome.config.dock.icon_size, 48);
+        assert_eq!(outcome.config.dock.icon_size, 40);
         assert_eq!(outcome.corrections.len(), 1);
         let on_disk: ArcConfig =
             serde_json::from_str(&fs::read_to_string(store.path()).unwrap()).unwrap();
-        assert_eq!(on_disk.dock.icon_size, 48);
+        assert_eq!(on_disk.dock.icon_size, 40);
     }
 }

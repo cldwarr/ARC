@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ARC Dock</title>
+    <link rel="icon" href="data:," />
+    <script type="module" src="/src/dock/main.ts"></script>
+  </head>
+  <body>
+    <div class="stage">
+      <div class="tooltip" role="tooltip" id="dock-tooltip" hidden></div>
+      <nav class="dock" aria-label="ARC Dock" hidden>
+        <button class="dock-item dock-start" type="button" aria-label="Пуск" data-tooltip="Пуск">
+          <!-- Original ARC mark (see assets/arc-icon.svg). -->
+          <svg class="dock-glyph" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <path d="M8 20 A8 8 0 0 1 24 20" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" />
+            <rect x="13" y="24" width="6" height="2" rx="1" fill="currentColor" />
+          </svg>
+        </button>
+        <div class="dock-section dock-pinned" role="list" aria-label="Закреплённые приложения"></div>
+        <div class="dock-separator" aria-hidden="true"></div>
+        <div class="dock-clock" data-tooltip="">
+          <time class="dock-clock-time"></time>
+          <span class="dock-clock-date"></span>
+        </div>
+      </nav>
+    </div>
+  </body>
+</html>

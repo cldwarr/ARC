@@ -1,0 +1,159 @@
+/* ARC Dock. Values come only from tokens.css (design extensions E2, E4, E6–E9). */
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  /* The window is transparent; only the Dock and tooltips are visible. */
+  background: transparent;
+}
+
+body {
+  min-height: 0;
+  user-select: none;
+  cursor: default;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.dock {
+  flex: none;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: var(--arc-dock-gap);
+  padding: var(--arc-dock-padding);
+  border-radius: var(--arc-dock-radius);
+  border: 1px solid var(--arc-hairline);
+  background: var(--dock-fill, var(--surface-material-opaque));
+}
+
+:root[data-material="system"] {
+  --dock-fill: var(--surface-material-on-backdrop);
+}
+
+:root[data-material="fallback"] {
+  --dock-fill: var(--surface-material-opaque);
+}
+
+.dock[hidden] {
+  display: none;
+}
+
+.dock-section {
+  display: flex;
+  align-items: center;
+  gap: var(--arc-dock-gap);
+}
+
+.dock-item {
+  flex: none;
+  width: var(--arc-dock-cell-size);
+  height: var(--arc-dock-cell-size);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--arc-dock-item-radius);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: default;
+  transition:
+    transform var(--arc-dur-fast) var(--arc-ease-standard),
+    background-color var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.dock-item:hover {
+  background: var(--arc-hover-fill);
+}
+
+.dock-item:active {
+  transform: scale(var(--arc-press-scale));
+}
+
+.dock-item img,
+.dock-glyph {
+  width: var(--arc-dock-icon);
+  height: var(--arc-dock-icon);
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.dock-item[aria-disabled="true"] img {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+
+/* Launch failed: a short dim, no colour change (single accent rule). */
+.dock-item.is-failed img {
+  animation: dock-failed var(--arc-dur-slow) var(--arc-ease-standard) 2;
+}
+
+@keyframes dock-failed {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* E9 */
+.dock-separator {
+  flex: none;
+  width: 1px;
+  height: var(--arc-dock-separator-height);
+  margin: 0 var(--spacing-xxs);
+  background: var(--arc-hairline);
+}
+
+.dock-clock {
+  flex: none;
+  min-height: var(--arc-dock-cell-size);
+  padding: 0 var(--spacing-sm);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock-clock-time {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-strong-weight);
+  letter-spacing: var(--type-caption-tracking);
+  line-height: 1.2;
+}
+
+.dock-clock-date {
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-tracking);
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+/* E8 */
+.tooltip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: 320px;
+  padding: var(--arc-tooltip-padding);
+  border-radius: var(--arc-tooltip-radius);
+  background: var(--arc-tooltip-fill);
+  color: var(--arc-tooltip-text);
+  font-size: var(--type-caption-size);
+  letter-spacing: var(--type-caption-tracking);
+  line-height: var(--type-caption-leading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.tooltip[hidden] {
+  display: none;
+}

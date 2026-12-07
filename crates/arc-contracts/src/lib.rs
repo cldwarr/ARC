@@ -11,13 +11,15 @@
 
 mod app;
 mod config;
+mod dock;
 mod error;
 
 pub use app::{AppInfo, LogLevel, OsFamily, OsInfo, RuntimePaths};
 pub use config::{
-    AppearanceConfig, ArcConfig, CONFIG_SCHEMA_VERSION, DockAlignment, DockConfig,
-    ReplacementLevel, TaskbarConfig, ThemePreference,
+    AppearanceConfig, ArcConfig, CONFIG_SCHEMA_VERSION, DockAlignment, DockConfig, LaunchTarget,
+    PinnedApp, ReplacementLevel, TaskbarConfig, ThemePreference,
 };
+pub use dock::{DockLayout, DockOverlay, DockPinnedItem, DockState, RectDip};
 pub use error::{ErrorCode, IpcError};
 
 /// Names of backend → frontend events. Kept here so both sides agree on them.

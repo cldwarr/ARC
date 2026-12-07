@@ -17,6 +17,7 @@
 | `anyhow` 1 | arc-app | Ошибки на уровне приложения | Используется только в бинарнике |
 | `tracing`, `tracing-subscriber`, `tracing-appender` | arc-app, arc-core | Структурные логи, ротация файла | Стандарт экосистемы; `tracing` уже есть в Tauri |
 | `tempfile` (dev) | arc-core | Временные папки в тестах персистентности | Только тесты |
+| `png` 0.18 | arc-platform-windows | Кодирование иконок приложений (BGRA → PNG) для `arc-icon://` | WIC через COM дал бы тот же результат с большим объёмом `unsafe`; `png` — чистый Rust, небольшой, уже в дереве Tauri |
 
 ## npm
 

@@ -4,6 +4,8 @@
 //! Business logic does not live here (ADR-0002).
 
 mod commands;
+mod dock;
+mod icons;
 mod logging;
 mod paths;
 mod state;
@@ -12,6 +14,7 @@ mod tray;
 
 use arc_contracts::AppInfo;
 use arc_core::config::{ConfigStore, LoadSource};
+use arc_platform_windows::worker::ShellWorker;
 use tauri::{Manager, RunEvent};
 
 use crate::state::AppState;
@@ -36,6 +39,7 @@ impl LaunchOptions {
 }
 
 pub fn run() {
+    let started = std::time::Instant::now();
     let options = LaunchOptions::parse(std::env::args().skip(1));
 
     let paths = match paths::resolve() {
@@ -88,14 +92,26 @@ pub fn run() {
             commands::get_app_info,
             commands::get_config,
             commands::set_theme,
+            commands::set_dock_enabled,
+            commands::get_dock_state,
+            commands::dock_set_layout,
+            commands::launch_pinned,
+            commands::open_start_menu,
             commands::log_from_frontend,
         ])
+        .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::handle)
         .setup(move |app| {
             let store = ConfigStore::new(&paths.config_file);
-            let config = load_config(&store);
-            app.manage(AppState::new(info, config, store));
+            let (config, first_run) = load_config(&store);
+            let shell = ShellWorker::spawn()?;
+            app.manage(AppState::new(info, started, config, store, shell));
             tray::create(app.handle())?;
-            studio::show(app.handle());
+            dock::sync(app.handle());
+            // ARC is a taskbar: it starts quietly. ARC Studio opens on the
+            // first run only (and on a second launch, see the plugin above).
+            if first_run {
+                studio::show(app.handle());
+            }
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -122,8 +138,9 @@ pub fn run() {
     });
 }
 
-/// Loads the configuration; never fails (ADR-0004).
-fn load_config(store: &ConfigStore) -> arc_contracts::ArcConfig {
+/// Loads the configuration; never fails (ADR-0004). The flag is true on the
+/// very first run (no configuration existed and nothing was quarantined).
+fn load_config(store: &ConfigStore) -> (arc_contracts::ArcConfig, bool) {
     match store.load() {
         Ok(outcome) => {
             match outcome.source {
@@ -141,14 +158,17 @@ fn load_config(store: &ConfigStore) -> arc_contracts::ArcConfig {
                     "using default configuration"
                 ),
             }
-            outcome.config
+            let first_run = outcome.source == LoadSource::Defaults
+                && outcome.quarantined.is_none()
+                && outcome.primary_error.is_none();
+            (outcome.config, first_run)
         }
         Err(err) => {
             tracing::error!(
                 error = %err,
                 "configuration could not be persisted; running with defaults in memory"
             );
-            arc_contracts::ArcConfig::default()
+            (arc_contracts::ArcConfig::default(), false)
         }
     }
 }
