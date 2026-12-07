@@ -33,6 +33,11 @@ fn main() {
             "system_set_volume",
             "system_set_muted",
             "open_system_surface",
+            "get_widgets",
+            "widget_command",
+            "set_widget_enabled",
+            "set_widget_size",
+            "set_widget_setting",
         ]),
     ))
     .expect("failed to run tauri-build");

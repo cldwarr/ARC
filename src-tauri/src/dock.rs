@@ -108,6 +108,16 @@ pub fn labels(app: &AppHandle) -> Vec<String> {
         .collect()
 }
 
+/// Whether at least one Dock window exists and is not hidden for a
+/// full-screen app (widget providers pause otherwise).
+pub fn any_visible(app: &AppHandle) -> bool {
+    app.state::<AppState>()
+        .dock()
+        .windows
+        .values()
+        .any(|w| !w.fullscreen_hidden)
+}
+
 /// Sends `event` to every Dock window.
 pub fn emit_to_docks<S: Serialize + Clone>(app: &AppHandle, event: &str, payload: &S) {
     for label in labels(app) {
@@ -153,6 +163,7 @@ pub fn sync(app: &AppHandle) {
         }
     }
     reposition_all(app);
+    crate::widgets::follow_docks(app);
 }
 
 fn destroy(app: &AppHandle, label: &str) {
@@ -392,6 +403,7 @@ fn on_fullscreen(app: &AppHandle, open: bool) {
     }
     drop(dock);
     reposition_all(app);
+    crate::widgets::follow_docks(app);
 }
 
 /// Explorer restarted: app-bar registrations lived in the old Explorer.

@@ -15,6 +15,10 @@ pub mod input;
 #[cfg(windows)]
 pub mod known_folders;
 #[cfg(windows)]
+pub mod media;
+#[cfg(windows)]
+pub mod metrics;
+#[cfg(windows)]
 pub mod native_taskbar;
 #[cfg(windows)]
 pub mod os_version;

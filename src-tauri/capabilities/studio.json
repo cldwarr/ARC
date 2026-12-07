@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "studio",
-  "description": "ARC Studio window: diagnostics and settings, including ARC Guard (Windows taskbar level, Safe Mode), Dock monitors and autostart.",
+  "description": "ARC Studio window: diagnostics and settings, including ARC Guard (Windows taskbar level, Safe Mode), Dock monitors, autostart and ARC Widgets.",
   "windows": ["studio"],
   "permissions": [
     "core:default",
@@ -18,6 +18,10 @@
     "allow-set-dock-displays",
     "allow-set-dock-reserve-space",
     "allow-get-autostart",
-    "allow-set-autostart"
+    "allow-set-autostart",
+    "allow-get-widgets",
+    "allow-set-widget-enabled",
+    "allow-set-widget-size",
+    "allow-set-widget-setting"
   ]
 }

@@ -19,6 +19,8 @@ windows-core.workspace = true
 [target.'cfg(windows)'.dependencies.windows]
 workspace = true
 features = [
+    "Foundation",
+    "Media_Control",
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -34,6 +36,7 @@ features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Environment",
     "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
     "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",

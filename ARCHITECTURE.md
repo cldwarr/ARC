@@ -1,8 +1,9 @@
 # ARC — Архитектура
 
 > Статус: **Accepted** (2026-12-07). Документ описывает целевую архитектуру.
-> Реализовано к концу Фазы 2: §3 (все крейты, кроме `arc-widgets` — он появится в
-> Фазе 6), §5.1 пп. 1–3 и 6, §10 (кроме состояния виджетов и Credential Manager).
+> Реализовано к концу Фазы 2: §3, §5.1 пп. 1–3 и 6, §10 (кроме состояния виджетов и
+> Credential Manager). Фаза 6: §8.1 (Registry, Manager, Runtime, Permissions, Host),
+> подробности — ADR-0011.
 > Остальное — следующие фазы, см. `ROADMAP.md`.
 
 Легенда достоверности, используемая во всех документах ARC:
@@ -90,7 +91,7 @@
 |---|---|---|
 | `arc-contracts` | serde, ts-rs | любая логика, Win32, Tauri |
 | `arc-core` | arc-contracts | Win32, Tauri, UI. Тестируется на любой ОС |
-| `arc-widgets` (с Фазы 6) | arc-core, arc-contracts | Win32, Tauri |
+| `arc-widgets` (с Фазы 6) | arc-contracts | Win32, Tauri, UI. Провайдеры с Windows-источниками подключает `arc-app` |
 | `arc-platform-windows` | arc-core (трейты), windows-rs | Tauri, UI |
 | `arc-app` | всё выше + tauri | бизнес-логика (только связывание) |
 

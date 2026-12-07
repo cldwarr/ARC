@@ -19,6 +19,7 @@ use crate::taskbar::TaskbarService;
 use crate::{dock, studio};
 
 pub mod system;
+pub mod widgets;
 
 /// Longest frontend log message accepted; longer ones are truncated.
 const MAX_FRONTEND_LOG_CHARS: usize = 2_000;

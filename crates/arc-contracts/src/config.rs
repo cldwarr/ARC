@@ -8,6 +8,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::WidgetInstanceConfig;
+
 /// Current on-disk configuration schema version.
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 
@@ -19,6 +21,8 @@ pub struct ArcConfig {
     pub appearance: AppearanceConfig,
     pub dock: DockConfig,
     pub taskbar: TaskbarConfig,
+    /// Widgets in ARC Dock, in order (between the apps and the system area).
+    pub widgets: Vec<WidgetInstanceConfig>,
 }
 
 impl Default for ArcConfig {
@@ -28,6 +32,7 @@ impl Default for ArcConfig {
             appearance: AppearanceConfig::default(),
             dock: DockConfig::default(),
             taskbar: TaskbarConfig::default(),
+            widgets: WidgetInstanceConfig::defaults(),
         }
     }
 }

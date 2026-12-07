@@ -230,3 +230,39 @@
   letter-spacing: var(--type-caption-tracking);
   color: var(--text-secondary);
 }
+
+/* ARC Widgets card: one block per widget, settings as fields. */
+.widget-setting + .widget-setting {
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--arc-hairline);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(120px, auto) 1fr;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.field-label {
+  font-size: var(--type-caption-size);
+  letter-spacing: var(--type-caption-tracking);
+  color: var(--text-secondary);
+}
+
+.field {
+  min-height: var(--arc-hit-min);
+  padding: 0 var(--spacing-sm);
+  border-radius: var(--rounded-sm);
+  border: 1px solid var(--arc-hairline);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--type-caption-size);
+  letter-spacing: var(--type-caption-tracking);
+}
+
+.field:focus-visible {
+  outline: var(--arc-focus-ring-width) solid var(--focus-ring);
+  outline-offset: 1px;
+}

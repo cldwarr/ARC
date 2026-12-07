@@ -15,6 +15,7 @@ mod system;
 mod taskbar;
 mod tray;
 mod webview;
+mod widgets;
 
 use arc_contracts::AppInfo;
 use std::sync::Arc;
@@ -139,6 +140,11 @@ pub fn run() {
             commands::system::system_set_volume,
             commands::system::system_set_muted,
             commands::system::open_system_surface,
+            commands::widgets::get_widgets,
+            commands::widgets::widget_command,
+            commands::widgets::set_widget_enabled,
+            commands::widgets::set_widget_size,
+            commands::widgets::set_widget_setting,
         ])
         .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::handle)
         .setup(move |app| {
@@ -161,6 +167,7 @@ pub fn run() {
 
             app.manage(system::SystemService::start(app.handle().clone())?);
             app.manage(taskbar::TaskbarService::start(app.handle().clone())?);
+            widgets::start(app.handle());
             tray::create(app.handle())?;
             dock::sync(app.handle());
             guard::sync(app.handle());

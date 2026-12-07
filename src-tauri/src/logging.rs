@@ -67,7 +67,11 @@ pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
-        tracing::error!(panic = %info, %backtrace, "ARC panicked");
+        if arc_widgets::runtime::panic_is_contained() {
+            tracing::error!(panic = %info, "widget data provider panicked (contained, it restarts)");
+        } else {
+            tracing::error!(panic = %info, %backtrace, "ARC panicked");
+        }
         previous(info);
     }));
 }

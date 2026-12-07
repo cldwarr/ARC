@@ -98,7 +98,10 @@ impl Guard {
         let _ = PANIC_GUARD.set(Arc::clone(self));
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            if let Some(guard) = PANIC_GUARD.get() {
+            // A widget provider's panic is caught by its supervisor; ARC goes on.
+            if !arc_widgets::runtime::panic_is_contained()
+                && let Some(guard) = PANIC_GUARD.get()
+            {
                 guard.emergency_restore();
             }
             previous(info);

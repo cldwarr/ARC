@@ -23,6 +23,7 @@ tauri-build = { workspace = true, features = [] }
 arc-contracts.workspace = true
 arc-core.workspace = true
 arc-platform-windows.workspace = true
+arc-widgets.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

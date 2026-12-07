@@ -413,3 +413,182 @@ body {
   margin: 0;
   pointer-events: none;
 }
+
+/* ---- ARC Widgets: compact views (Phase 6) ------------------------------- */
+
+.dock-widgets {
+  display: flex;
+  align-items: center;
+  gap: var(--arc-dock-gap);
+}
+
+/* No visible widget: the group takes no room. */
+.dock-widgets:not(:has(> .widget:not([hidden]))) {
+  display: none;
+}
+
+.widget {
+  flex: none;
+  height: var(--arc-dock-cell-size);
+  min-width: var(--arc-hit-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--arc-dock-item-radius);
+  color: var(--text-primary);
+}
+
+.widget[hidden] {
+  display: none;
+}
+
+.widget-lines {
+  display: grid;
+  align-content: center;
+  padding: 0 var(--spacing-xs);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.widget-value {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-strong-weight);
+  letter-spacing: var(--type-caption-tracking);
+}
+
+.widget-label {
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-tracking);
+  color: var(--text-tertiary);
+}
+
+.widget-clock {
+  justify-items: center;
+}
+
+/* System Monitor: name, a thin bar, the value. */
+.widget-meters {
+  gap: 3px;
+}
+
+.meter {
+  display: grid;
+  grid-template-columns: auto var(--arc-widget-meter-width) var(--arc-widget-meter-value);
+  align-items: center;
+  gap: var(--spacing-xxs);
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-tracking);
+}
+
+.meter[hidden] {
+  display: none;
+}
+
+.meter-name {
+  color: var(--text-tertiary);
+}
+
+.meter-value {
+  text-align: end;
+  font-weight: var(--type-caption-strong-weight);
+}
+
+.meter-track {
+  height: var(--arc-widget-meter-height);
+  border-radius: var(--rounded-pill);
+  background: var(--arc-hairline);
+  overflow: hidden;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--arc-dur-base) var(--arc-ease-standard);
+}
+
+.widget-meters[data-state="paused"] .meter-fill,
+.widget-meters[data-state="restarting"],
+.widget-meters[data-state="failed"] {
+  opacity: 0.5;
+}
+
+/* Music: title and artist, then the buttons. */
+.widget-media {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: var(--spacing-xxs);
+}
+
+.media-text {
+  max-width: var(--arc-widget-media-text);
+}
+
+.media-text[hidden],
+.widget-button[hidden] {
+  display: none;
+}
+
+.media-title,
+.media-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.widget-button {
+  flex: none;
+  width: var(--arc-widget-button);
+  height: var(--arc-widget-button);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--arc-menu-item-radius);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: default;
+  transition:
+    transform var(--arc-dur-fast) var(--arc-ease-standard),
+    background-color var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.widget-button:hover:not(:disabled) {
+  background: var(--arc-hover-fill);
+}
+
+.widget-button:active:not(:disabled) {
+  transform: scale(var(--arc-press-scale));
+}
+
+.widget-button:disabled {
+  color: var(--text-tertiary);
+}
+
+.widget-button:focus-visible {
+  outline: var(--arc-focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.widget-button.is-failed .widget-glyph {
+  animation: dock-failed var(--arc-dur-slow) var(--arc-ease-standard) 2;
+}
+
+.widget-glyph {
+  width: var(--arc-widget-glyph);
+  height: var(--arc-widget-glyph);
+  pointer-events: none;
+}
+
+.widget.is-failed {
+  color: var(--text-tertiary);
+}
+
+.widget-failed {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-strong-weight);
+}

@@ -55,6 +55,7 @@ dependencies = [
  "arc-contracts",
  "arc-core",
  "arc-platform-windows",
+ "arc-widgets",
  "serde",
  "serde_json",
  "tauri",
@@ -95,6 +96,16 @@ dependencies = [
  "tracing",
  "windows 0.101.0",
  "windows-core 0.101.0",
+]
+
+[[package]]
+name = "arc-widgets"
+version = "0.1.0"
+dependencies = [
+ "arc-contracts",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

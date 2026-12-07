@@ -1,6 +1,6 @@
 /**
  * ARC Studio — diagnostics and settings: theme, ARC Dock, the Windows taskbar
- * (ARC Guard), monitors and autostart.
+ * (ARC Guard), monitors, autostart and ARC Widgets.
  */
 import "@fontsource-variable/inter";
 import "../styles/base.css";
@@ -12,6 +12,10 @@ import type { DockDisplays } from "@contracts/DockDisplays";
 import type { GuardStatus } from "@contracts/GuardStatus";
 import type { ReplacementLevel } from "@contracts/ReplacementLevel";
 import type { ThemePreference } from "@contracts/ThemePreference";
+import type { WidgetInstanceConfig } from "@contracts/WidgetInstanceConfig";
+import type { WidgetManifest } from "@contracts/WidgetManifest";
+import type { WidgetSettingSpec } from "@contracts/WidgetSettingSpec";
+import type { WidgetSize } from "@contracts/WidgetSize";
 import { h } from "../components/dom";
 import { animate } from "../components/motion";
 import { ArcIpcError, arc, forwardErrorsToLog } from "../services/ipc";
@@ -134,6 +138,81 @@ function dockCard(config: ArcConfig, names: readonly string[] | null, act: DockA
       { class: "card-note" },
       "Закрепляйте и открепляйте приложения через контекстное меню ARC Dock, меняйте порядок перетаскиванием.",
     ),
+  );
+}
+
+const SIZES: ReadonlyArray<{ value: WidgetSize; label: string }> = [
+  { value: "s", label: "Компактный" },
+  { value: "m", label: "Обычный" },
+];
+
+interface WidgetActions {
+  enable: (widget: string, enabled: boolean) => void;
+  size: (instance: string, size: WidgetSize) => void;
+  setting: (instance: string, key: string, value: string) => void;
+}
+
+/** A select or text field for one widget setting; commits on change. */
+function settingField(
+  instance: WidgetInstanceConfig,
+  spec: WidgetSettingSpec,
+  act: WidgetActions,
+): HTMLElement {
+  const id = `widget-${instance.id}-${spec.key}`;
+  const value = instance.settings?.[spec.key] ?? spec.default;
+  let control: HTMLInputElement | HTMLSelectElement;
+  if (spec.kind.kind === "choice") {
+    const select = h("select", { class: "field", id });
+    for (const option of spec.kind.options) {
+      select.append(h("option", { value: option.value, selected: option.value === value }, option.label));
+    }
+    control = select;
+  } else {
+    control = h("input", {
+      class: "field",
+      id,
+      type: "text",
+      value,
+      maxlength: String(spec.kind.maxLen),
+      placeholder: "По названию пояса",
+    });
+  }
+  control.addEventListener("change", () => act.setting(instance.id, spec.key, control.value));
+  return h("label", { class: "field-row", for: id }, h("span", { class: "field-label" }, spec.label), control);
+}
+
+function widgetsCard(
+  config: ArcConfig,
+  catalog: readonly WidgetManifest[] | null,
+  act: WidgetActions,
+): HTMLElement {
+  const rows = (catalog ?? []).map((m) => {
+    const instance = config.widgets.find((w) => w.widget === m.id);
+    const titleId = `widget-${m.id.replace(".", "-")}`;
+    const sizes = SIZES.filter((s) => m.sizes.includes(s.value));
+    return h(
+      "div",
+      { class: "setting widget-setting" },
+      h("h3", { class: "setting-title", id: titleId }, m.name),
+      h("p", { class: "card-note" }, m.description),
+      chips(titleId, ON_OFF, instance !== undefined, (enabled) => act.enable(m.id, enabled)),
+      instance && sizes.length > 1
+        ? chips(`${titleId}-size`, sizes, instance.size ?? m.defaultSize, (size) => act.size(instance.id, size))
+        : null,
+      ...(instance ? m.settings.map((spec) => settingField(instance, spec, act)) : []),
+    );
+  });
+  return h(
+    "section",
+    { class: "card" },
+    h("h2", { class: "card-title" }, "ARC Widgets"),
+    h(
+      "p",
+      { class: "card-note" },
+      "Виджеты показываются в ARC Dock между приложениями и системными значками. «Музыка» видна, только пока что-то играет.",
+    ),
+    catalog === null ? h("p", { class: "card-note" }, "Не удалось загрузить список виджетов.") : null,
+    ...rows,
   );
 }
 
@@ -274,6 +353,7 @@ async function main(): Promise<void> {
   const guard = createStore(initialGuard);
   const consentPending = createStore(false);
   const autostart = createStore<boolean | null>(null);
+  const catalog = createStore<readonly WidgetManifest[] | null>([]);
   const error = createStore<string | null>(null);
   const pinnedNames = createStore<readonly string[] | null>(null);
   const refreshPinnedNames = (): void => {
@@ -328,6 +408,19 @@ async function main(): Promise<void> {
       void attempt(() => arc.restoreWindowsTaskbar(), guard.set, "Не удалось вернуть панель задач"),
   };
 
+  const widgetActions: WidgetActions = {
+    enable: (widget, enabled) =>
+      void attempt(() => arc.setWidgetEnabled(widget, enabled), config.set, "Не удалось изменить виджеты"),
+    size: (instance, size) =>
+      void attempt(() => arc.setWidgetSize(instance, size), config.set, "Не удалось изменить размер виджета"),
+    setting: (instance, key, value) =>
+      void attempt(
+        () => arc.setWidgetSetting(instance, key, value),
+        config.set,
+        "Не удалось сохранить настройку виджета",
+      ),
+  };
+
   const pickAutostart = (enabled: boolean): void =>
     void attempt(() => arc.setAutostart(enabled), autostart.set, "Не удалось изменить автозапуск");
 
@@ -340,11 +433,12 @@ async function main(): Promise<void> {
         "header",
         { class: "studio-header" },
         h("h1", { class: "studio-title" }, "ARC Studio"),
-        h("p", { class: "studio-lead" }, "Настройки ARC. Виджеты появятся в следующих фазах."),
+        h("p", { class: "studio-lead" }, "Настройки ARC: панель задач, ARC Dock, виджеты, оформление."),
       ),
       message ? h("div", { class: "error-banner", role: "alert" }, message) : null,
       taskbarCard(guard.get(), consentPending.get(), taskbarActions),
       dockCard(current, pinnedNames.get(), dockActions),
+      widgetsCard(current, catalog.get(), widgetActions),
       themeCard(current, (theme) =>
         void attempt(() => arc.setTheme(theme), config.set, "Не удалось изменить тему"),
       ),
@@ -397,6 +491,7 @@ async function main(): Promise<void> {
   autostart.subscribe(render);
   error.subscribe(render);
   pinnedNames.subscribe(render);
+  catalog.subscribe(render);
   // The tray menu, the hotkey and other windows change these too.
   await arc.onConfigChanged((next) => config.set(next));
   await arc.onGuardStatus((next) => guard.set(next));
@@ -404,6 +499,10 @@ async function main(): Promise<void> {
   render();
   // Pins only change by editing config.json (restart), so resolve them once.
   refreshPinnedNames();
+  arc
+    .getWidgets()
+    .then((snapshot) => catalog.set(snapshot.catalog))
+    .catch(() => catalog.set(null));
   arc
     .getAutostart()
     .then(autostart.set)

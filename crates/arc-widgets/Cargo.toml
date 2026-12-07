@@ -1,0 +1,17 @@
+[package]
+name = "arc-widgets"
+description = "ARC Widgets engine: registry, instances, permissions and the data-provider runtime. No Win32, no Tauri."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+arc-contracts.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

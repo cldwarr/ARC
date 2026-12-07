@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "dock",
-  "description": "ARC Dock windows (one per monitor): their state and layout, the taskbar (activate, minimize, close windows, launch apps), Start, their own pins, and the system indicators (volume, Windows quick settings and notifications). Cannot change other settings.",
+  "description": "ARC Dock windows (one per monitor): their state and layout, the taskbar (activate, minimize, close windows, launch apps), Start, their own pins, and the system indicators (volume, Windows quick settings and notifications), ARC Widgets data and the widget commands their manifests allow. Cannot change other settings.",
   "windows": ["dock-*"],
   "permissions": [
     "core:event:default",
@@ -22,6 +22,8 @@
     "allow-get-system-status",
     "allow-system-set-volume",
     "allow-system-set-muted",
-    "allow-open-system-surface"
+    "allow-open-system-surface",
+    "allow-get-widgets",
+    "allow-widget-command"
   ]
 }

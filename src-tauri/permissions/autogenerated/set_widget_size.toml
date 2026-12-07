@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-widget-size"
+description = "Enables the set_widget_size command without any pre-configured scope."
+commands.allow = ["set_widget_size"]
+
+[[permission]]
+identifier = "deny-set-widget-size"
+description = "Denies the set_widget_size command without any pre-configured scope."
+commands.deny = ["set_widget_size"]

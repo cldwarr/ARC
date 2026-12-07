@@ -2,5 +2,10 @@
 import type { AppearanceConfig } from "./AppearanceConfig";
 import type { DockConfig } from "./DockConfig";
 import type { TaskbarConfig } from "./TaskbarConfig";
+import type { WidgetInstanceConfig } from "./WidgetInstanceConfig";
 
-export type ArcConfig = { schemaVersion: number, appearance: AppearanceConfig, dock: DockConfig, taskbar: TaskbarConfig, };
+export type ArcConfig = { schemaVersion: number, appearance: AppearanceConfig, dock: DockConfig, taskbar: TaskbarConfig, 
+/**
+ * Widgets in ARC Dock, in order (between the apps and the system area).
+ */
+widgets: Array<WidgetInstanceConfig>, };

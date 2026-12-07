@@ -12,6 +12,7 @@
 | [0008](0008-window-topology.md) | Топология окон | Accepted |
 | [0009](0009-design-token-layer.md) | Слой дизайн-токенов и расширения | Accepted |
 | [0010](0010-supported-os-versions.md) | Минимальные версии Windows | Accepted |
+| [0011](0011-widget-sdk-v1.md) | ARC Widgets SDK v1 и рантайм провайдеров | Accepted |
 
 Шаблон: Контекст → Решение → Альтернативы → Последствия. Статусы: Proposed →
 Accepted / Rejected / Superseded by ADR-XXXX.

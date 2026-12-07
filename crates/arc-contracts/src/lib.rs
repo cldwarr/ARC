@@ -15,6 +15,7 @@ mod dock;
 mod error;
 mod system;
 mod taskbar;
+mod widget;
 
 pub use app::{AppInfo, LogLevel, OsFamily, OsInfo, RuntimePaths};
 pub use config::{
@@ -28,6 +29,12 @@ pub use system::{
     SystemSurface, VolumeStatus,
 };
 pub use taskbar::{TaskbarDelta, TaskbarItem, TaskbarSnapshot, TaskbarWindow, WindowId};
+pub use widget::{
+    MediaPlayback, MediaSession, MediaState, ProviderHealth, SystemMetrics, WIDGET_SDK_VERSION,
+    WhenHidden, WidgetCommand, WidgetData, WidgetInstance, WidgetInstanceConfig, WidgetManifest,
+    WidgetPayload, WidgetPresentation, WidgetProviderId, WidgetSettingKind, WidgetSettingOption,
+    WidgetSettingSpec, WidgetSize, WidgetUpdate, WidgetsSnapshot,
+};
 
 /// Names of backend → frontend events. Kept here so both sides agree on them.
 pub mod events {
@@ -43,4 +50,10 @@ pub mod events {
     /// Emitted to one ARC Dock window when Windows shows (`true`) or hides
     /// (`false`, full-screen app) it, so the Dock can animate in.
     pub const DOCK_VISIBILITY: &str = "arc://dock/visibility";
+    /// Emitted to ARC Dock when a widget data provider published data or
+    /// changed health; payload: [`crate::WidgetData`].
+    pub const WIDGET_DATA: &str = "arc://widgets/data";
+    /// Emitted when the set of widget instances changed; payload:
+    /// `Vec<`[`crate::WidgetInstance`]`>`.
+    pub const WIDGET_INSTANCES: &str = "arc://widgets/instances";
 }

@@ -38,6 +38,8 @@ import {
   wheelVolume,
 } from "./system";
 import { applyDelta, indicatorState, itemLabel, needsAttention } from "./taskbar";
+import { builtinWidgets } from "../widgets/builtin";
+import { WidgetHost } from "../widgets/host";
 
 const ICON_ORIGIN = "http://arc-icon.localhost";
 const FIRST_PAINT_TIMEOUT_MS = 1500;
@@ -455,6 +457,7 @@ let alignment: DockAlignment = "center";
 const glides = new Map<HTMLElement, Animation>();
 const separator = element<HTMLElement>(".dock-separator");
 const systemGroup = element<HTMLElement>(".dock-system");
+const widgetGroup = element<HTMLElement>(".dock-widgets");
 
 function glideTargets(): Map<string, HTMLElement> {
   const out = new Map<string, HTMLElement>([
@@ -464,6 +467,9 @@ function glideTargets(): Map<string, HTMLElement> {
     ["#clock", clock],
   ]);
   for (const [key, view] of views) if (view.button.isConnected) out.set(key, view.button);
+  for (const slot of widgetGroup.children) {
+    if (slot instanceof HTMLElement && !slot.hidden) out.set(`widget:${slot.dataset["instance"] ?? ""}`, slot);
+  }
   return out;
 }
 
@@ -536,9 +542,9 @@ function leaveGhost({ button, offset, top, width }: Leaving): void {
   afterAnimation(fade, () => ghost.remove());
 }
 
-function enter(button: HTMLButtonElement): void {
+function enter(el: HTMLElement): void {
   animate(
-    button,
+    el,
     [
       { opacity: 0, scale: "0.5" },
       { opacity: 1, scale: "1" },
@@ -593,6 +599,64 @@ function render(): void {
   });
   for (const button of entering) enter(button);
   for (const gone of leaving) leaveGhost(gone);
+}
+
+// ---- ARC Widgets (Phase 6) -------------------------------------------------
+
+function widgetSlots(): HTMLElement[] {
+  return [...widgetGroup.children].filter((el): el is HTMLElement => el instanceof HTMLElement);
+}
+
+/** A widget shows, hides or resizes: neighbours glide, new ones grow in. */
+function widgetLayout(change: () => void): void {
+  const hiddenBefore = new Map(widgetSlots().map((s) => [s, s.hidden]));
+  withGlide(change);
+  if (!ready) return;
+  for (const slot of widgetSlots()) {
+    if (hiddenBefore.get(slot) === true && !slot.hidden) enter(slot);
+  }
+}
+
+const widgets = new WidgetHost<HTMLElement>(builtinWidgets, {
+  createSlot: (instance) =>
+    h("div", {
+      class: "widget",
+      "data-instance": instance.id,
+      "data-widget": instance.widget,
+    }),
+  place: (slots) => {
+    const shown = widgetSlots();
+    if (shown.length === slots.length && shown.every((el, i) => el === slots[i])) return;
+    widgetLayout(() => widgetGroup.replaceChildren(...slots));
+  },
+  markFailed: (slot, instance) => {
+    widgetLayout(() => {
+      slot.hidden = false;
+      slot.classList.add("is-failed");
+      slot.replaceChildren(h("span", { class: "widget-failed", "aria-hidden": "true" }, "!"));
+      const label = `Виджет ${instance.widget} не работает (подробности в журнале ARC)`;
+      slot.dataset["tooltip"] = label;
+      slot.setAttribute("aria-label", label);
+      bindTooltip(slot);
+    });
+  },
+  log: (level, message) => void arc.log(level, message),
+  command: (instance, command) => arc.widgetCommand(instance, command),
+  layout: widgetLayout,
+  tooltip: bindTooltip,
+  tooltipChanged: (el) => {
+    if (tooltipAnchor === el) showTooltip(el);
+  },
+});
+
+async function startWidgets(): Promise<void> {
+  // Subscribe first; the snapshot only fills in what events have not.
+  await arc.onWidgetData((data) => widgets.onData(data));
+  await arc.onWidgetInstances((instances) => widgets.setInstances(instances));
+  const snapshot = await arc.getWidgets();
+  widgets.setCatalog(snapshot.catalog);
+  widgets.setInstances(snapshot.instances);
+  widgets.onSnapshotData(snapshot.data);
 }
 
 function decodeIcons(): Promise<unknown> {
@@ -916,6 +980,8 @@ async function main(): Promise<void> {
   applyDockState(state);
   renderSystem(status);
   await resync();
+  // Widgets never hold the Dock back: a failure here leaves the rest working.
+  await startWidgets().catch((e: unknown) => void arc.log("error", `ARC Widgets failed to start: ${String(e)}`));
 
   // Re-request icons at the new pixel density when the DPI changes.
   matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", render);

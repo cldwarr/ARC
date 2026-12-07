@@ -19,6 +19,11 @@ import type { ReplacementLevel } from "@contracts/ReplacementLevel";
 import type { SystemStatus } from "@contracts/SystemStatus";
 import type { SystemSurface } from "@contracts/SystemSurface";
 import type { ThemePreference } from "@contracts/ThemePreference";
+import type { WidgetCommand } from "@contracts/WidgetCommand";
+import type { WidgetData } from "@contracts/WidgetData";
+import type { WidgetInstance } from "@contracts/WidgetInstance";
+import type { WidgetSize } from "@contracts/WidgetSize";
+import type { WidgetsSnapshot } from "@contracts/WidgetsSnapshot";
 
 /** Mirrors `arc_contracts::events`. */
 export const Events = {
@@ -27,6 +32,8 @@ export const Events = {
   guardStatus: "arc://guard/status",
   systemStatus: "arc://system/status",
   dockVisibility: "arc://dock/visibility",
+  widgetData: "arc://widgets/data",
+  widgetInstances: "arc://widgets/instances",
 } as const;
 
 export class ArcIpcError extends Error {
@@ -87,6 +94,15 @@ export const arc = {
   systemSetVolume: (percent: number) => call<void>("system_set_volume", { percent }),
   systemSetMuted: (muted: boolean) => call<void>("system_set_muted", { muted }),
   openSystemSurface: (surface: SystemSurface) => call<void>("open_system_surface", { surface }),
+  getWidgets: () => call<WidgetsSnapshot>("get_widgets"),
+  widgetCommand: (instance: string, command: WidgetCommand) =>
+    call<void>("widget_command", { instance, command }),
+  setWidgetEnabled: (widget: string, enabled: boolean) =>
+    call<ArcConfig>("set_widget_enabled", { widget, enabled }),
+  setWidgetSize: (instance: string, size: WidgetSize) =>
+    call<ArcConfig>("set_widget_size", { instance, size }),
+  setWidgetSetting: (instance: string, key: string, value: string) =>
+    call<ArcConfig>("set_widget_setting", { instance, key, value }),
   log: (level: LogLevel, message: string) =>
     call<void>("log_from_frontend", { level, message }).catch(() => {
       // Logging must never throw into callers.
@@ -99,6 +115,10 @@ export const arc = {
     listen<GuardStatus>(Events.guardStatus, (event) => handler(event.payload)),
   onSystemStatus: (handler: (status: SystemStatus) => void): Promise<UnlistenFn> =>
     listen<SystemStatus>(Events.systemStatus, (event) => handler(event.payload)),
+  onWidgetData: (handler: (data: WidgetData) => void): Promise<UnlistenFn> =>
+    listen<WidgetData>(Events.widgetData, (event) => handler(event.payload)),
+  onWidgetInstances: (handler: (instances: WidgetInstance[]) => void): Promise<UnlistenFn> =>
+    listen<WidgetInstance[]>(Events.widgetInstances, (event) => handler(event.payload)),
   /** Only for the Dock window itself (`emit_to` its label). */
   onDockVisibility: (handler: (visible: boolean) => void): Promise<UnlistenFn> =>
     getCurrentWebviewWindow().listen<boolean>(Events.dockVisibility, (event) =>

@@ -6,7 +6,7 @@
  *
  * - Unprefixed tokens mirror the YAML keys of DESIGN-apple.md
  *   (colors.*, rounded.*, spacing.*, typography.*).
- * - `--arc-*` tokens are documented extensions E1–E9 from
+ * - `--arc-*` tokens are documented extensions E1–E10 from
  *   docs/design/arc-design-system.md (accepted 2026-12-07).
  * - Semantic `--surface-*`, `--text-*`, `--accent*` tokens are what components
  *   use; they switch between light and dark themes (E1).
@@ -118,6 +118,14 @@
   --arc-dock-overhang: 96px;
   /* The Dock window resizes in these steps; smaller changes move only its region. */
   --arc-dock-width-step: 96px;
+
+  /* ---- E10: ARC Widgets in the Dock (compact views) ------------------ */
+  --arc-widget-meter-width: 28px;
+  --arc-widget-meter-height: 3px;
+  --arc-widget-meter-value: 4.5ch; /* "100 %" in tabular figures */
+  --arc-widget-media-text: 150px;
+  --arc-widget-button: 28px;
+  --arc-widget-glyph: 16px;
 
   /* ---- E8: tooltip ---------------------------------------------------- */
   --arc-tooltip-fill: rgb(39 39 41 / 0.95); /* tile-1 @ 95%, both themes */
