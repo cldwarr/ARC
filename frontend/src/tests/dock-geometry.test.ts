@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { computeLayout, placeTooltip, sameLayout } from "../dock/geometry";
+import { computeLayout, placeAbove, placeTooltip, sameLayout } from "../dock/geometry";
 
-const metrics = { headroom: 48, overhang: 96, dockRadius: 18, tooltipRadius: 8 };
+const metrics = { headroom: 48, overhang: 96, dockRadius: 18 };
+/** The Dock where it sits in a window that already has the right size. */
+const settled = { x: 96, y: 48, width: 300, height: 56 };
 
 describe("computeLayout", () => {
   it("surrounds the Dock with headroom and overhang", () => {
-    const layout = computeLayout({ width: 300.4, height: 56 }, metrics, null);
+    const layout = computeLayout({ ...settled, width: 300.4 }, metrics, []);
     expect(layout.dock).toEqual({ x: 96, y: 48, width: 301, height: 56 });
     expect(layout.windowWidth).toBe(301 + 192);
     expect(layout.windowHeight).toBe(56 + 48);
@@ -13,30 +15,42 @@ describe("computeLayout", () => {
     expect(layout.overlays).toEqual([]);
   });
 
-  it("adds a visible tooltip as an overlay with whole-pixel bounds", () => {
-    const layout = computeLayout({ width: 300, height: 56 }, metrics, {
-      x: 10.6,
-      y: 8.2,
-      width: 50.1,
-      height: 28,
-    });
+  it("adds a tooltip as an overlay with whole-pixel bounds", () => {
+    const tooltip = { rect: { x: 10.6, y: 8.2, width: 50.1, height: 28 }, radius: 8 };
+    const layout = computeLayout(settled, metrics, [tooltip]);
     expect(layout.overlays).toEqual([{ rect: { x: 10, y: 8, width: 51, height: 29 }, radius: 8 }]);
+    expect(layout.windowHeight).toBe(104);
+  });
+
+  it("grows the window upwards for a tall menu and keeps it above the Dock", () => {
+    // Menu 150px tall ending 8px above the Dock top, measured in the old window.
+    const menu = { rect: { x: 120, y: 48 - 8 - 150, width: 200, height: 150 }, radius: 11 };
+    const layout = computeLayout(settled, metrics, [menu]);
+    expect(layout.dock.y).toBe(150 + 8 + 4);
+    expect(layout.windowHeight).toBe(162 + 56);
+    expect(layout.overlays[0]?.rect).toEqual({ x: 120, y: 4, width: 200, height: 150 });
+  });
+
+  it("translates overlays when the Dock is not yet where the layout puts it", () => {
+    // The window is still too wide: the Dock is centred further right.
+    const dock = { x: 150, y: 48, width: 300, height: 56 };
+    const tooltip = { rect: { x: 160, y: 10, width: 40, height: 28 }, radius: 8 };
+    const layout = computeLayout(dock, metrics, [tooltip]);
+    expect(layout.overlays[0]?.rect.x).toBe(106);
   });
 });
 
-describe("placeTooltip", () => {
+describe("placeAbove / placeTooltip", () => {
   const window = { width: 500, height: 104 };
 
-  it("centres the tooltip above its anchor", () => {
+  it("centres above the anchor", () => {
     const r = placeTooltip({ x: 200, y: 54, width: 44, height: 44 }, { width: 60, height: 28 }, window, 48, 8);
     expect(r).toEqual({ x: 192, y: 12, width: 60, height: 28 });
   });
 
-  it("keeps the tooltip inside the window near the edges", () => {
-    const left = placeTooltip({ x: 0, y: 54, width: 44, height: 44 }, { width: 200, height: 28 }, window, 48, 8);
-    expect(left.x).toBe(4);
-    const right = placeTooltip({ x: 456, y: 54, width: 44, height: 44 }, { width: 200, height: 28 }, window, 48, 8);
-    expect(right.x).toBe(500 - 200 - 4);
+  it("stays inside the window near the edges", () => {
+    expect(placeAbove({ x: 0, y: 54, width: 44, height: 44 }, { width: 200, height: 28 }, 500)).toBe(4);
+    expect(placeAbove({ x: 456, y: 54, width: 44, height: 44 }, { width: 200, height: 28 }, 500)).toBe(296);
   });
 
   it("never goes above the window top", () => {
@@ -47,10 +61,10 @@ describe("placeTooltip", () => {
 
 describe("sameLayout", () => {
   it("compares by value", () => {
-    const a = computeLayout({ width: 300, height: 56 }, metrics, null);
-    const b = computeLayout({ width: 300, height: 56 }, metrics, null);
+    const a = computeLayout(settled, metrics, []);
+    const b = computeLayout(settled, metrics, []);
     expect(sameLayout(null, a)).toBe(false);
     expect(sameLayout(a, b)).toBe(true);
-    expect(sameLayout(a, computeLayout({ width: 301, height: 56 }, metrics, null))).toBe(false);
+    expect(sameLayout(a, computeLayout({ ...settled, width: 301 }, metrics, []))).toBe(false);
   });
 });

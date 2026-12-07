@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-taskbar-pin"
+description = "Enables the taskbar_pin command without any pre-configured scope."
+commands.allow = ["taskbar_pin"]
+
+[[permission]]
+identifier = "deny-taskbar-pin"
+description = "Denies the taskbar_pin command without any pre-configured scope."
+commands.deny = ["taskbar_pin"]

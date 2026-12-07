@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-reorder-pins"
+description = "Enables the dock_reorder_pins command without any pre-configured scope."
+commands.allow = ["dock_reorder_pins"]
+
+[[permission]]
+identifier = "deny-dock-reorder-pins"
+description = "Denies the dock_reorder_pins command without any pre-configured scope."
+commands.deny = ["dock_reorder_pins"]

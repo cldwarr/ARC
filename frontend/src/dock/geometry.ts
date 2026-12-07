@@ -1,18 +1,18 @@
 /**
  * Pure geometry for the Dock window (CSS pixels). The window is the Dock body
- * plus transparent room for tooltips; ARC Core makes only the Dock and visible
- * overlays hit-testable (ADR-0008).
+ * plus transparent room for tooltips and menus; ARC Core makes only the Dock
+ * and visible overlays hit-testable (ADR-0008).
  */
 import type { DockLayout } from "@contracts/DockLayout";
+import type { DockOverlay } from "@contracts/DockOverlay";
 import type { RectDip } from "@contracts/RectDip";
 
 export interface DockMetrics {
-  /** Transparent room above the Dock for tooltips. */
+  /** Minimum transparent room above the Dock (tooltips). */
   headroom: number;
-  /** Transparent room left and right of the Dock for tooltips near the ends. */
+  /** Transparent room left and right of the Dock for overlays near the ends. */
   overhang: number;
   dockRadius: number;
-  tooltipRadius: number;
 }
 
 export interface Size {
@@ -20,17 +20,46 @@ export interface Size {
   height: number;
 }
 
-/** Layout for a Dock body of `dock` size, with an optional visible tooltip. */
-export function computeLayout(dock: Size, metrics: DockMetrics, tooltip: RectDip | null): DockLayout {
+/** Room kept between the topmost overlay and the window edge. */
+const OVERLAY_INSET = 4;
+
+/**
+ * Layout for the Dock body and visible overlays, all measured in the current
+ * viewport. The window grows upwards when an overlay (a menu) needs more
+ * room than the headroom; overlays are translated into the new window's
+ * coordinates, where the Dock sits at (overhang, headroom').
+ */
+export function computeLayout(
+  dock: RectDip,
+  metrics: DockMetrics,
+  overlays: readonly DockOverlay[],
+): DockLayout {
   const width = Math.ceil(dock.width);
   const height = Math.ceil(dock.height);
+  const rising = overlays.reduce((max, o) => Math.max(max, dock.y - o.rect.y), 0);
+  const headroom = Math.max(metrics.headroom, Math.ceil(rising) + OVERLAY_INSET);
+  const dx = metrics.overhang - dock.x;
+  const dy = headroom - dock.y;
   return {
     windowWidth: width + 2 * metrics.overhang,
-    windowHeight: height + metrics.headroom,
-    dock: { x: metrics.overhang, y: metrics.headroom, width, height },
+    windowHeight: height + headroom,
+    dock: { x: metrics.overhang, y: headroom, width, height },
     dockRadius: metrics.dockRadius,
-    overlays: tooltip ? [{ rect: roundRect(tooltip), radius: metrics.tooltipRadius }] : [],
+    overlays: overlays.map((o) => ({
+      rect: roundRect({ x: o.rect.x + dx, y: o.rect.y + dy, width: o.rect.width, height: o.rect.height }),
+      radius: o.radius,
+    })),
   };
+}
+
+/**
+ * Left edge of a popup of `size` centred above `anchor`, kept inside
+ * `viewportWidth` with a small inset.
+ */
+export function placeAbove(anchor: RectDip, size: Size, viewportWidth: number, inset = OVERLAY_INSET): number {
+  const centred = anchor.x + anchor.width / 2 - size.width / 2;
+  const maxX = Math.max(inset, viewportWidth - size.width - inset);
+  return Math.min(Math.max(centred, inset), maxX);
 }
 
 /**
@@ -43,11 +72,9 @@ export function placeTooltip(
   window: Size,
   dockTop: number,
   gap: number,
-  inset = 4,
+  inset = OVERLAY_INSET,
 ): RectDip {
-  const centred = anchor.x + anchor.width / 2 - tooltip.width / 2;
-  const maxX = Math.max(inset, window.width - tooltip.width - inset);
-  const x = Math.min(Math.max(centred, inset), maxX);
+  const x = placeAbove(anchor, tooltip, window.width, inset);
   const y = Math.max(0, dockTop - gap - tooltip.height);
   return { x, y, width: tooltip.width, height: tooltip.height };
 }

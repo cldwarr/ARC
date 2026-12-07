@@ -32,6 +32,10 @@ pub struct DockRuntime {
     shown: bool,
     /// The DWM system backdrop is active (Windows 11 22H2+).
     system_backdrop: bool,
+    /// The window that was in front before an ARC Dock menu took focus.
+    focus_return: Option<RawHwnd>,
+    /// A Dock menu holds the keyboard focus.
+    menu_focus: bool,
 }
 
 pub fn shell_target(target: &LaunchTarget) -> ShellTarget {
@@ -41,7 +45,7 @@ pub fn shell_target(target: &LaunchTarget) -> ShellTarget {
     }
 }
 
-fn icon_version(target: &LaunchTarget) -> String {
+pub fn icon_version(target: &LaunchTarget) -> String {
     let mut hasher = DefaultHasher::new();
     target.hash(&mut hasher);
     format!("{:x}", hasher.finish())
@@ -89,6 +93,7 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         .visible(false)
         .theme(native_theme(theme))
         .inner_size(400.0, 120.0)
+        .additional_browser_args(crate::webview::browser_args())
         .build()?;
 
     let raw = RawHwnd(window.hwnd()?.0 as isize);
@@ -125,6 +130,8 @@ fn create(app: &AppHandle) -> anyhow::Result<()> {
         layout: None,
         shown: false,
         system_backdrop,
+        focus_return: None,
+        menu_focus: false,
     };
     Ok(())
 }
@@ -255,5 +262,57 @@ pub fn resolve_state(state: &AppState) -> DockState {
         pinned,
         icon_size: config.dock.icon_size,
         system_backdrop,
+    }
+}
+
+/// Gives ARC Dock keyboard focus while one of its menus is open, so Esc and
+/// arrow keys reach the menu and a click elsewhere closes it (window blur).
+/// The Dock stays non-activating for ordinary clicks.
+pub fn take_focus(app: &AppHandle) -> anyhow::Result<()> {
+    let state = app.state::<AppState>();
+    let mut dock = state.dock();
+    let raw = dock
+        .hwnd
+        .ok_or_else(|| anyhow::anyhow!("ARC Dock window is not created"))?;
+    let current = arc_platform_windows::taskbar::foreground();
+    if current != Some(raw) {
+        dock.focus_return = current;
+    }
+    dock.menu_focus = true;
+    drop(dock);
+    if let Err(err) = arc_platform_windows::taskbar::activate(raw) {
+        state.dock().menu_focus = false;
+        return Err(err.into());
+    }
+    Ok(())
+}
+
+/// The Dock is the active window although no menu is open: Windows handed
+/// it the activation (it is topmost, first in z-order) after the active
+/// window closed or hid. ARC Core then activates the next window itself.
+pub fn holds_stray_focus(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let dock = state.dock();
+    !dock.menu_focus
+        && dock.hwnd.is_some()
+        && arc_platform_windows::taskbar::foreground() == dock.hwnd
+}
+
+/// Ends a menu's focus. With `restore`, the previously active window gets
+/// the focus back (menu dismissed with Esc or an action that opens nothing).
+pub fn release_focus(app: &AppHandle, restore: bool) {
+    let state = app.state::<AppState>();
+    let (raw, previous) = {
+        let mut dock = state.dock();
+        dock.menu_focus = false;
+        (dock.hwnd, dock.focus_return.take())
+    };
+    let dock_is_active = raw.is_some() && arc_platform_windows::taskbar::foreground() == raw;
+    if restore && dock_is_active {
+        if let Some(previous) = previous.filter(|h| arc_platform_windows::taskbar::exists(*h)) {
+            if let Err(err) = arc_platform_windows::taskbar::activate(previous) {
+                tracing::debug!(error = %err, "could not return focus after the Dock menu");
+            }
+        }
     }
 }

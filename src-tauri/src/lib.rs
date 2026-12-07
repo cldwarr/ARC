@@ -10,7 +10,9 @@ mod logging;
 mod paths;
 mod state;
 mod studio;
+mod taskbar;
 mod tray;
+mod webview;
 
 use arc_contracts::AppInfo;
 use arc_core::config::{ConfigStore, LoadSource};
@@ -98,6 +100,14 @@ pub fn run() {
             commands::launch_pinned,
             commands::open_start_menu,
             commands::log_from_frontend,
+            commands::get_taskbar_snapshot,
+            commands::taskbar_click,
+            commands::taskbar_launch,
+            commands::taskbar_close,
+            commands::taskbar_pin,
+            commands::dock_unpin,
+            commands::dock_reorder_pins,
+            commands::dock_menu_focus,
         ])
         .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::handle)
         .setup(move |app| {
@@ -105,6 +115,7 @@ pub fn run() {
             let (config, first_run) = load_config(&store);
             let shell = ShellWorker::spawn()?;
             app.manage(AppState::new(info, started, config, store, shell));
+            app.manage(taskbar::TaskbarService::start(app.handle().clone())?);
             tray::create(app.handle())?;
             dock::sync(app.handle());
             // ARC is a taskbar: it starts quietly. ARC Studio opens on the

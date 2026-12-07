@@ -17,6 +17,10 @@ pub mod os_version;
 #[cfg(windows)]
 pub mod shell;
 #[cfg(windows)]
+pub mod shell_events;
+#[cfg(windows)]
+pub mod taskbar;
+#[cfg(windows)]
 pub mod window;
 #[cfg(windows)]
 pub mod worker;

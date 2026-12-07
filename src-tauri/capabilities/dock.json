@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "dock",
-  "description": "ARC Dock window: read its state, report layout, launch pins, open Start. Cannot change settings.",
+  "description": "ARC Dock window: its state and layout, the taskbar (activate, minimize, close windows, launch apps), Start, and its own pins. Cannot change other settings.",
   "windows": ["dock"],
   "permissions": [
     "core:event:default",
@@ -10,6 +10,14 @@
     "allow-dock-set-layout",
     "allow-launch-pinned",
     "allow-open-start-menu",
-    "allow-log-from-frontend"
+    "allow-log-from-frontend",
+    "allow-get-taskbar-snapshot",
+    "allow-taskbar-click",
+    "allow-taskbar-launch",
+    "allow-taskbar-close",
+    "allow-taskbar-pin",
+    "allow-dock-unpin",
+    "allow-dock-reorder-pins",
+    "allow-dock-menu-focus"
   ]
 }

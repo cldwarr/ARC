@@ -32,6 +32,7 @@ pub fn show(app: &AppHandle) {
         .min_inner_size(640.0, 480.0)
         .center()
         .theme(native_theme(theme))
+        .additional_browser_args(crate::webview::browser_args())
         .build();
 
     if let Err(err) = built {

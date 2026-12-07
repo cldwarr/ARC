@@ -123,6 +123,21 @@
   --arc-tooltip-gap: var(--spacing-xs);
   --arc-tooltip-delay: 500ms;
 
+  /* ---- E8: context menu ----------------------------------------------- */
+  --arc-menu-radius: var(--rounded-md);
+  --arc-menu-padding: var(--spacing-xxs);
+  --arc-menu-item-height: 28px;
+  --arc-menu-item-padding: 0 var(--spacing-sm);
+  --arc-menu-item-radius: 7px;
+  --arc-menu-min-width: 200px;
+  --arc-menu-max-width: 320px;
+
+  /* ---- E6: app indicators --------------------------------------------- */
+  --arc-indicator-size: 4px;
+  --arc-indicator-active-width: 16px;
+  --arc-indicator-offset: 3px;
+  --arc-indicator-pulse: 600ms;
+
   /* ---- E2: frosted material (CSS fallback; DWM backdrop on Win11) ----- */
   --arc-material-blur: saturate(180%) blur(20px);
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dock-menu-focus"
+description = "Enables the dock_menu_focus command without any pre-configured scope."
+commands.allow = ["dock_menu_focus"]
+
+[[permission]]
+identifier = "deny-dock-menu-focus"
+description = "Denies the dock_menu_focus command without any pre-configured scope."
+commands.deny = ["dock_menu_focus"]

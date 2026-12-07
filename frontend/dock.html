@@ -10,6 +10,7 @@
   <body>
     <div class="stage">
       <div class="tooltip" role="tooltip" id="dock-tooltip" hidden></div>
+      <div class="menu" role="menu" id="dock-menu" hidden></div>
       <nav class="dock" aria-label="ARC Dock" hidden>
         <button class="dock-item dock-start" type="button" aria-label="Пуск" data-tooltip="Пуск">
           <!-- Original ARC mark (see assets/arc-icon.svg). -->
@@ -18,7 +19,7 @@
             <rect x="13" y="24" width="6" height="2" rx="1" fill="currentColor" />
           </svg>
         </button>
-        <div class="dock-section dock-pinned" role="list" aria-label="Закреплённые приложения"></div>
+        <div class="dock-section dock-apps" role="list" aria-label="Приложения"></div>
         <div class="dock-separator" aria-hidden="true"></div>
         <div class="dock-clock" data-tooltip="">
           <time class="dock-clock-time"></time>

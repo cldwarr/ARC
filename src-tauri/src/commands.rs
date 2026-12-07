@@ -5,13 +5,17 @@
 use std::time::Duration;
 
 use arc_contracts::{
-    AppInfo, ArcConfig, DockLayout, DockState, ErrorCode, IpcError, LogLevel, ThemePreference,
-    events,
+    AppInfo, ArcConfig, DockConfig, DockLayout, DockState, ErrorCode, IpcError, LaunchTarget,
+    LogLevel, PinnedApp, TaskbarItem, TaskbarSnapshot, ThemePreference, events,
 };
+use arc_core::taskbar::{ClickAction, click_action};
+use arc_platform_windows::shell::ShellTarget;
+use arc_platform_windows::taskbar as win;
 use arc_platform_windows::{input, shell};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::state::AppState;
+use crate::taskbar::TaskbarService;
 use crate::{dock, studio};
 
 /// Longest frontend log message accepted; longer ones are truncated.
@@ -107,45 +111,9 @@ pub fn dock_set_layout(
 
 #[tauri::command]
 pub async fn launch_pinned(id: String, app: AppHandle) -> Result<(), IpcError> {
-    let target = {
-        let state = app.state::<AppState>();
-        let config = state.config();
-        config
-            .dock
-            .pinned
-            .iter()
-            .find(|p| p.id == id)
-            .map(|p| dock::shell_target(&p.target))
-    };
-    let Some(target) = target else {
-        return Err(IpcError::new(
-            ErrorCode::InvalidInput,
-            format!("unknown pin {id:?}"),
-        ));
-    };
-
-    tracing::info!(id, ?target, "launching pinned app");
-    let worker = std::sync::Arc::clone(&app.state::<AppState>().shell);
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        worker.call(LAUNCH_TIMEOUT, move || shell::launch(&target))
-    })
-    .await
-    .map_err(internal)?;
-
-    match result {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(err)) => {
-            tracing::warn!(id, error = %err, "launch failed");
-            Err(IpcError::new(
-                ErrorCode::Internal,
-                "Не удалось запустить приложение",
-            ))
-        }
-        Err(err) => {
-            tracing::warn!(id, error = %err, "launch did not complete");
-            Err(internal(err))
-        }
-    }
+    let target = pin_target(&app, &id)
+        .ok_or_else(|| IpcError::new(ErrorCode::InvalidInput, format!("unknown pin {id:?}")))?;
+    launch_target(&app, target).await
 }
 
 #[tauri::command]
@@ -165,5 +133,307 @@ pub fn log_from_frontend(level: LogLevel, message: String, window: tauri::Window
         LogLevel::Info => tracing::info!(target: "arc_frontend", source, "{message}"),
         LogLevel::Warn => tracing::warn!(target: "arc_frontend", source, "{message}"),
         LogLevel::Error => tracing::error!(target: "arc_frontend", source, "{message}"),
+    }
+}
+
+// ---- taskbar (Phase 4) ---------------------------------------------------
+
+fn require_dock(window: &WebviewWindow) -> Result<(), IpcError> {
+    if window.label() == dock::LABEL {
+        Ok(())
+    } else {
+        Err(IpcError::new(
+            ErrorCode::InvalidInput,
+            "only ARC Dock can control the taskbar",
+        ))
+    }
+}
+
+fn unknown_item(key: &str) -> IpcError {
+    IpcError::new(
+        ErrorCode::InvalidInput,
+        format!("unknown taskbar item {key:?}"),
+    )
+}
+
+fn find_item(taskbar: &TaskbarService, key: &str) -> Result<TaskbarItem, IpcError> {
+    taskbar
+        .snapshot()
+        .items
+        .into_iter()
+        .find(|i| i.key == key)
+        .ok_or_else(|| unknown_item(key))
+}
+
+/// Starts `target` on the shell worker.
+async fn launch_target(app: &AppHandle, target: ShellTarget) -> Result<(), IpcError> {
+    tracing::info!(?target, "launching");
+    let worker = std::sync::Arc::clone(&app.state::<AppState>().shell);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        worker.call(LAUNCH_TIMEOUT, move || shell::launch(&target))
+    })
+    .await
+    .map_err(internal)?;
+    match result {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(err)) => {
+            tracing::warn!(error = %err, "launch failed");
+            Err(IpcError::new(
+                ErrorCode::Internal,
+                "Не удалось запустить приложение",
+            ))
+        }
+        Err(err) => {
+            tracing::warn!(error = %err, "launch did not complete");
+            Err(internal(err))
+        }
+    }
+}
+
+fn pin_target(app: &AppHandle, pin_id: &str) -> Option<ShellTarget> {
+    app.state::<AppState>()
+        .config()
+        .dock
+        .pinned
+        .iter()
+        .find(|p| p.id == pin_id)
+        .map(|p| dock::shell_target(&p.target))
+}
+
+fn window_action_error(err: impl std::fmt::Display) -> IpcError {
+    tracing::warn!(error = %err, "window action failed");
+    IpcError::new(ErrorCode::Internal, "Окно не ответило")
+}
+
+/// Saves a pin change, then tells every window and the taskbar.
+fn commit_pins(
+    app: &AppHandle,
+    change: impl FnOnce(&mut Vec<PinnedApp>),
+) -> Result<ArcConfig, IpcError> {
+    let updated = app
+        .state::<AppState>()
+        .update_config(|c| change(&mut c.dock.pinned))
+        .map_err(persistence_error)?;
+    app.state::<TaskbarService>().refresh();
+    broadcast_config(app, &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn get_taskbar_snapshot(taskbar: State<'_, TaskbarService>) -> TaskbarSnapshot {
+    taskbar.snapshot()
+}
+
+/// Left click on a Dock item: launch, activate, cycle or minimize
+/// (`arc_core::taskbar::click_action`).
+#[tauri::command]
+pub async fn taskbar_click(
+    key: String,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<(), IpcError> {
+    require_dock(&window)?;
+    let taskbar = app.state::<TaskbarService>();
+    let snapshot = taskbar.snapshot();
+    let item = snapshot
+        .items
+        .iter()
+        .find(|i| i.key == key)
+        .ok_or_else(|| unknown_item(&key))?;
+    let action = click_action(item, snapshot.foreground, |id| taskbar.recency(id));
+    tracing::debug!(key, ?action, "taskbar click");
+    match action {
+        ClickAction::Launch => {
+            let pin = item.pin_id.as_deref().ok_or_else(|| unknown_item(&key))?;
+            let target = pin_target(&app, pin).ok_or_else(|| unknown_item(&key))?;
+            launch_target(&app, target).await
+        }
+        ClickAction::Activate(id) => {
+            win::activate(win::from_window_id(id)).map_err(window_action_error)
+        }
+        ClickAction::Minimize(id) => {
+            win::minimize(win::from_window_id(id)).map_err(window_action_error)
+        }
+        ClickAction::Nothing => Ok(()),
+    }
+}
+
+/// "New window": starts another instance of the item's app.
+#[tauri::command]
+pub async fn taskbar_launch(
+    key: String,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<(), IpcError> {
+    require_dock(&window)?;
+    let item = find_item(&app.state::<TaskbarService>(), &key)?;
+    let target = match &item.pin_id {
+        Some(pin) => pin_target(&app, pin),
+        None => app.state::<TaskbarService>().launch_target(&key),
+    }
+    .ok_or_else(|| unknown_item(&key))?;
+    launch_target(&app, target).await
+}
+
+/// Asks every window of the item to close (the apps may still ask to save).
+#[tauri::command]
+pub fn taskbar_close(
+    key: String,
+    app: AppHandle,
+    window: WebviewWindow,
+    taskbar: State<'_, TaskbarService>,
+) -> Result<(), IpcError> {
+    require_dock(&window)?;
+    let item = find_item(&taskbar, &key)?;
+    tracing::info!(key, windows = item.windows.len(), "closing windows");
+    // Called from the Dock menu: hand the focus back before anything closes,
+    // so Windows passes activation on from the closed window as usual
+    // instead of leaving it on the Dock.
+    dock::release_focus(&app, true);
+    for w in &item.windows {
+        win::close(win::from_window_id(w.id)).map_err(window_action_error)?;
+    }
+    Ok(())
+}
+
+/// A pin id derived from the app name: ASCII letters/digits and dashes,
+/// unique within the Dock.
+fn new_pin_id(name: &str, existing: &[PinnedApp]) -> String {
+    let mut base = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            base.push(c);
+        } else if !base.ends_with('-') && !base.is_empty() {
+            base.push('-');
+        }
+        if base.len() >= 32 {
+            break;
+        }
+    }
+    let base = base.trim_matches('-').to_owned();
+    let base = if base.is_empty() {
+        "app".to_owned()
+    } else {
+        base
+    };
+    let taken = |id: &str| existing.iter().any(|p| p.id == id);
+    if !taken(&base) {
+        return base;
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| !taken(id))
+        .unwrap_or(base)
+}
+
+/// Pins a running app to ARC Dock (appended after the existing pins).
+#[tauri::command]
+pub fn taskbar_pin(
+    key: String,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<ArcConfig, IpcError> {
+    require_dock(&window)?;
+    let taskbar = app.state::<TaskbarService>();
+    let item = find_item(&taskbar, &key)?;
+    if item.pin_id.is_some() {
+        return Ok(app.state::<AppState>().config().clone());
+    }
+    let target = match taskbar
+        .launch_target(&key)
+        .ok_or_else(|| unknown_item(&key))?
+    {
+        ShellTarget::AppUserModelId(id) => LaunchTarget::AppUserModelId { id },
+        ShellTarget::Path(path) => LaunchTarget::Path { path },
+    };
+    commit_pins(&app, |pins| {
+        if pins.len() >= DockConfig::MAX_PINNED || pins.iter().any(|p| p.target == target) {
+            return;
+        }
+        let id = new_pin_id(&item.name, pins);
+        tracing::info!(id, ?target, "pinning app");
+        pins.push(PinnedApp {
+            id,
+            name: None,
+            target,
+        });
+    })
+}
+
+#[tauri::command]
+pub fn dock_unpin(id: String, app: AppHandle) -> Result<ArcConfig, IpcError> {
+    tracing::info!(id, "unpinning app");
+    commit_pins(&app, |pins| pins.retain(|p| p.id != id))
+}
+
+/// Reorders pins; `ids` must list every current pin exactly once.
+#[tauri::command]
+pub fn dock_reorder_pins(ids: Vec<String>, app: AppHandle) -> Result<ArcConfig, IpcError> {
+    {
+        let state = app.state::<AppState>();
+        let config = state.config();
+        let current = &config.dock.pinned;
+        let mut sorted_new = ids.clone();
+        sorted_new.sort();
+        let mut sorted_old: Vec<String> = current.iter().map(|p| p.id.clone()).collect();
+        sorted_old.sort();
+        if sorted_new != sorted_old {
+            return Err(IpcError::new(
+                ErrorCode::InvalidInput,
+                "the new order must contain every pin exactly once",
+            ));
+        }
+    }
+    commit_pins(&app, |pins| {
+        pins.sort_by_key(|p| ids.iter().position(|id| *id == p.id).unwrap_or(usize::MAX));
+    })
+}
+
+/// While a Dock menu is open the Dock takes keyboard focus; afterwards the
+/// previous window may get it back.
+#[tauri::command]
+pub fn dock_menu_focus(
+    open: bool,
+    restore: bool,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<(), IpcError> {
+    require_dock(&window)?;
+    if open {
+        dock::take_focus(&app).map_err(|e| {
+            tracing::warn!(error = %e, "ARC Dock could not take focus for its menu");
+            internal(e)
+        })
+    } else {
+        dock::release_focus(&app, restore);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pin(id: &str) -> PinnedApp {
+        PinnedApp {
+            id: id.into(),
+            name: None,
+            target: LaunchTarget::Path { path: "x".into() },
+        }
+    }
+
+    #[test]
+    fn pin_ids_are_slugs_and_unique() {
+        assert_eq!(new_pin_id("Google Chrome", &[]), "google-chrome");
+        assert_eq!(new_pin_id("Яндекс Музыка", &[]), "app");
+        assert_eq!(
+            new_pin_id("Telegram Desktop", &[pin("telegram-desktop")]),
+            "telegram-desktop-2"
+        );
+        assert_eq!(new_pin_id("  --Notepad++-- ", &[]), "notepad");
+        assert!(arc_core::config::is_valid_pin_id(&new_pin_id(
+            "A/B\\C:D",
+            &[]
+        )));
     }
 }

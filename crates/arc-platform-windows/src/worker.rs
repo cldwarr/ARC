@@ -85,20 +85,43 @@ impl Drop for ShellWorker {
 }
 
 fn run(receiver: Receiver<Job>) {
-    // SAFETY: initializes COM for this thread only; balanced by
-    // CoUninitialize below when initialization succeeded.
-    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    if com.is_err() {
-        tracing::error!(error = ?com, "COM initialization failed on the shell worker");
-    }
+    let _com = ComApartment::enter();
     for job in receiver {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
             tracing::error!("shell worker job panicked; continuing");
         }
     }
-    if com.is_ok() {
-        // SAFETY: matches the successful CoInitializeEx on this thread.
-        unsafe { CoUninitialize() };
+}
+
+/// COM initialized as a single-threaded apartment for the current thread,
+/// until dropped. Create it at the top of a thread that calls shell APIs.
+#[derive(Debug)]
+pub struct ComApartment {
+    initialized: bool,
+    // COM apartments are per thread: the guard must not move to another one.
+    _not_send: std::marker::PhantomData<*const ()>,
+}
+
+impl ComApartment {
+    pub fn enter() -> Self {
+        // SAFETY: initializes COM for this thread only; balanced in Drop.
+        let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        if result.is_err() {
+            tracing::error!(error = ?result, "COM initialization failed");
+        }
+        Self {
+            initialized: result.is_ok(),
+            _not_send: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.initialized {
+            // SAFETY: matches the successful CoInitializeEx on this thread.
+            unsafe { CoUninitialize() };
+        }
     }
 }
 

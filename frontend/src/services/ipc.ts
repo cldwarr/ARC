@@ -9,12 +9,15 @@ import type { ArcConfig } from "@contracts/ArcConfig";
 import type { DockLayout } from "@contracts/DockLayout";
 import type { DockState } from "@contracts/DockState";
 import type { IpcError } from "@contracts/IpcError";
+import type { TaskbarDelta } from "@contracts/TaskbarDelta";
+import type { TaskbarSnapshot } from "@contracts/TaskbarSnapshot";
 import type { LogLevel } from "@contracts/LogLevel";
 import type { ThemePreference } from "@contracts/ThemePreference";
 
 /** Mirrors `arc_contracts::events`. */
 export const Events = {
   configChanged: "arc://config/changed",
+  taskbarDelta: "arc://taskbar/delta",
 } as const;
 
 export class ArcIpcError extends Error {
@@ -52,12 +55,23 @@ export const arc = {
   dockSetLayout: (layout: DockLayout) => call<void>("dock_set_layout", { layout }),
   launchPinned: (id: string) => call<void>("launch_pinned", { id }),
   openStartMenu: () => call<void>("open_start_menu"),
+  getTaskbarSnapshot: () => call<TaskbarSnapshot>("get_taskbar_snapshot"),
+  taskbarClick: (key: string) => call<void>("taskbar_click", { key }),
+  taskbarLaunch: (key: string) => call<void>("taskbar_launch", { key }),
+  taskbarClose: (key: string) => call<void>("taskbar_close", { key }),
+  taskbarPin: (key: string) => call<ArcConfig>("taskbar_pin", { key }),
+  dockUnpin: (id: string) => call<ArcConfig>("dock_unpin", { id }),
+  dockReorderPins: (ids: string[]) => call<ArcConfig>("dock_reorder_pins", { ids }),
+  dockMenuFocus: (open: boolean, restore: boolean) =>
+    call<void>("dock_menu_focus", { open, restore }),
   log: (level: LogLevel, message: string) =>
     call<void>("log_from_frontend", { level, message }).catch(() => {
       // Logging must never throw into callers.
     }),
   onConfigChanged: (handler: (config: ArcConfig) => void): Promise<UnlistenFn> =>
     listen<ArcConfig>(Events.configChanged, (event) => handler(event.payload)),
+  onTaskbarDelta: (handler: (delta: TaskbarDelta) => void): Promise<UnlistenFn> =>
+    listen<TaskbarDelta>(Events.taskbarDelta, (event) => handler(event.payload)),
 };
 
 /** Forwards uncaught frontend errors to the ARC log file. */

@@ -13,6 +13,7 @@ mod app;
 mod config;
 mod dock;
 mod error;
+mod taskbar;
 
 pub use app::{AppInfo, LogLevel, OsFamily, OsInfo, RuntimePaths};
 pub use config::{
@@ -21,9 +22,12 @@ pub use config::{
 };
 pub use dock::{DockLayout, DockOverlay, DockPinnedItem, DockState, RectDip};
 pub use error::{ErrorCode, IpcError};
+pub use taskbar::{TaskbarDelta, TaskbarItem, TaskbarSnapshot, TaskbarWindow, WindowId};
 
 /// Names of backend → frontend events. Kept here so both sides agree on them.
 pub mod events {
     /// Emitted after the configuration changed; payload: [`crate::ArcConfig`].
     pub const CONFIG_CHANGED: &str = "arc://config/changed";
+    /// Emitted to ARC Dock when the taskbar changed; payload: [`crate::TaskbarDelta`].
+    pub const TASKBAR_DELTA: &str = "arc://taskbar/delta";
 }

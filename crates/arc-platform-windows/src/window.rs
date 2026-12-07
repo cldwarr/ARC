@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, SPI_SETWORKAREA, SW_HIDE, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCDESTROY, WM_SETTINGCHANGE,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use crate::{PlatformError, RawHwnd};
@@ -37,7 +37,10 @@ pub fn make_non_activating_tool_window(raw: RawHwnd) -> Result<(), PlatformError
     // owning thread. Reading and writing GWL_EXSTYLE has no pointer arguments.
     unsafe {
         let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let wanted = style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize;
+        // Tauri sets WS_EX_APPWINDOW on undecorated windows; it would make the
+        // Dock count as a taskbar window (spike S3).
+        let wanted = (style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize)
+            & !(WS_EX_APPWINDOW.0 as isize);
         SetWindowLongPtrW(h, GWL_EXSTYLE, wanted);
         // Style changes take effect only after a frame change.
         SetWindowPos(

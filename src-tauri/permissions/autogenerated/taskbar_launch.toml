@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-taskbar-launch"
+description = "Enables the taskbar_launch command without any pre-configured scope."
+commands.allow = ["taskbar_launch"]
+
+[[permission]]
+identifier = "deny-taskbar-launch"
+description = "Denies the taskbar_launch command without any pre-configured scope."
+commands.deny = ["taskbar_launch"]

@@ -1,8 +1,9 @@
 /**
- * ARC Dock — Phase 3 prototype: Start, pinned apps, clock.
+ * ARC Dock — Start, pinned and running apps (Phase 4), clock.
  *
- * The window never takes focus (WS_EX_NOACTIVATE), so the Dock is mouse-driven
- * for now; keyboard access arrives with a global hotkey in a later phase.
+ * The window never takes focus on click (WS_EX_NOACTIVATE). It takes focus
+ * only while one of its menus is open, so Esc and arrow keys work there and
+ * a click elsewhere closes the menu.
  */
 import "@fontsource-variable/inter";
 import "../styles/base.css";
@@ -10,17 +11,22 @@ import "./dock.css";
 
 import type { ArcConfig } from "@contracts/ArcConfig";
 import type { DockLayout } from "@contracts/DockLayout";
-import type { DockPinnedItem } from "@contracts/DockPinnedItem";
+import type { DockOverlay } from "@contracts/DockOverlay";
 import type { DockState } from "@contracts/DockState";
 import type { RectDip } from "@contracts/RectDip";
+import type { TaskbarDelta } from "@contracts/TaskbarDelta";
+import type { TaskbarItem } from "@contracts/TaskbarItem";
+import type { TaskbarSnapshot } from "@contracts/TaskbarSnapshot";
 import { h } from "../components/dom";
 import { arc, forwardErrorsToLog } from "../services/ipc";
 import { applyReducedMotion, applyTheme } from "../services/theme";
 import { formatClock, startClock } from "./clock";
-import { type DockMetrics, computeLayout, placeTooltip, sameLayout } from "./geometry";
+import { type DockMetrics, computeLayout, placeAbove, placeTooltip, sameLayout } from "./geometry";
+import { applyDelta, indicatorState, itemLabel, needsAttention } from "./taskbar";
 
 const ICON_ORIGIN = "http://arc-icon.localhost";
 const FIRST_PAINT_TIMEOUT_MS = 1500;
+const DRAG_THRESHOLD_PX = 5;
 
 function element<T extends HTMLElement>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -29,33 +35,48 @@ function element<T extends HTMLElement>(selector: string): T {
 }
 
 const dock = element<HTMLElement>(".dock");
-const pinnedList = element<HTMLElement>(".dock-pinned");
+const appList = element<HTMLElement>(".dock-apps");
 const startButton = element<HTMLButtonElement>(".dock-start");
 const clock = element<HTMLElement>(".dock-clock");
 const clockTime = element<HTMLElement>(".dock-clock-time");
 const clockDate = element<HTMLElement>(".dock-clock-date");
 const tooltip = element<HTMLElement>("#dock-tooltip");
+const menu = element<HTMLElement>("#dock-menu");
 
 function cssPx(name: string): number {
   const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
   return Number.isFinite(value) ? value : 0;
 }
 
+function radiusOf(el: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+}
+
+function rectOf(el: Element): RectDip {
+  const r = el.getBoundingClientRect();
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}
+
 function readMetrics(): DockMetrics {
   return {
     headroom: cssPx("--arc-dock-headroom"),
     overhang: cssPx("--arc-dock-overhang"),
-    dockRadius: Number.parseFloat(getComputedStyle(dock).borderTopLeftRadius) || 0,
-    tooltipRadius: Number.parseFloat(getComputedStyle(tooltip).borderTopLeftRadius) || 0,
+    dockRadius: radiusOf(dock),
   };
 }
 
 // ---- layout reporting -------------------------------------------------
 
 let lastLayout: DockLayout | null = null;
-let tooltipRect: RectDip | null = null;
 let layoutQueued = false;
 let ready = false;
+
+function overlays(): DockOverlay[] {
+  const out: DockOverlay[] = [];
+  if (!tooltip.hidden) out.push({ rect: rectOf(tooltip), radius: radiusOf(tooltip) });
+  if (!menu.hidden) out.push({ rect: rectOf(menu), radius: radiusOf(menu) });
+  return out;
+}
 
 /** Coalesces layout changes into at most one IPC call per frame. */
 function scheduleLayout(): void {
@@ -63,8 +84,7 @@ function scheduleLayout(): void {
   layoutQueued = true;
   requestAnimationFrame(() => {
     layoutQueued = false;
-    const size = { width: dock.offsetWidth, height: dock.offsetHeight };
-    const next = computeLayout(size, readMetrics(), tooltipRect);
+    const next = computeLayout(rectOf(dock), readMetrics(), overlays());
     if (sameLayout(lastLayout, next)) return;
     lastLayout = next;
     arc.dockSetLayout(next).catch((e: unknown) => {
@@ -74,6 +94,8 @@ function scheduleLayout(): void {
 }
 
 new ResizeObserver(scheduleLayout).observe(dock);
+// The window grows for menus; re-measure once it has.
+window.addEventListener("resize", scheduleLayout);
 
 // ---- tooltips (E8) ------------------------------------------------------
 
@@ -81,27 +103,24 @@ let tooltipTimer: ReturnType<typeof setTimeout> | undefined;
 let tooltipAnchor: HTMLElement | null = null;
 
 function tooltipDelayMs(): number {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue("--arc-tooltip-delay");
-  const ms = Number.parseFloat(raw);
-  return Number.isFinite(ms) ? ms : 500;
+  const ms = cssPx("--arc-tooltip-delay");
+  return ms > 0 ? ms : 500;
 }
 
 function showTooltip(anchor: HTMLElement): void {
   const text = anchor.dataset["tooltip"];
-  if (!text) return;
+  if (!text || !menu.hidden || drag?.active) return;
   tooltipAnchor = anchor;
   tooltip.textContent = text;
   tooltip.hidden = false;
-  const a = anchor.getBoundingClientRect();
   const placed = placeTooltip(
-    { x: a.x, y: a.y, width: a.width, height: a.height },
+    rectOf(anchor),
     { width: tooltip.offsetWidth, height: tooltip.offsetHeight },
     { width: window.innerWidth, height: window.innerHeight },
     dock.getBoundingClientRect().top,
     cssPx("--arc-tooltip-gap"),
   );
   tooltip.style.transform = `translate(${placed.x}px, ${placed.y}px)`;
-  tooltipRect = placed;
   scheduleLayout();
 }
 
@@ -110,7 +129,6 @@ function hideTooltip(): void {
   tooltipAnchor = null;
   if (tooltip.hidden) return;
   tooltip.hidden = true;
-  tooltipRect = null;
   scheduleLayout();
 }
 
@@ -124,7 +142,6 @@ function bindTooltip(anchor: HTMLElement): void {
   anchor.addEventListener("pointerleave", (event) => {
     const next = event.relatedTarget;
     if (next instanceof Node && dock.contains(next)) {
-      // Leaving to the Dock gap: keep the tooltip until another item or leave.
       clearTimeout(tooltipTimer);
       return;
     }
@@ -135,50 +152,342 @@ function bindTooltip(anchor: HTMLElement): void {
 
 dock.addEventListener("pointerleave", hideTooltip);
 
-// ---- pinned apps --------------------------------------------------------
-
-function iconUrl(item: DockPinnedItem, iconSize: number): string {
-  const px = Math.round(iconSize * window.devicePixelRatio);
-  const id = encodeURIComponent(item.id);
-  return `${ICON_ORIGIN}/pinned/${id}/${px}?v=${encodeURIComponent(item.iconVersion)}`;
-}
-
 function flashFailure(button: HTMLElement): void {
   button.classList.remove("is-failed");
   void button.offsetWidth; // restart the animation
   button.classList.add("is-failed");
 }
 
-function renderPinned(state: DockState): Promise<unknown> {
-  const decodes: Promise<unknown>[] = [];
-  const buttons = state.pinned.map((item) => {
-    const label = item.available ? item.name : `${item.name} — недоступно`;
-    const img = h("img", { src: iconUrl(item, state.iconSize), alt: "", draggable: "false" });
-    decodes.push(img.decode().catch(() => undefined));
-    const button = h(
-      "button",
-      {
-        class: "dock-item",
-        type: "button",
-        role: "listitem",
-        "aria-label": label,
-        "aria-disabled": item.available ? undefined : "true",
-      },
-      img,
-    );
-    button.dataset["tooltip"] = label;
-    bindTooltip(button);
+// ---- context menu (E8) ----------------------------------------------------
+
+type MenuEntry =
+  | { label: string; run: () => Promise<unknown>; restoreFocus: boolean }
+  | "separator";
+
+let menuFocused = false;
+let menuLeaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+function menuEntries(item: TaskbarItem): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  const running = item.windows.length > 0;
+  if (item.available) {
+    entries.push({
+      label: running ? "Новое окно" : "Открыть",
+      run: () => arc.taskbarLaunch(item.key),
+      restoreFocus: false,
+    });
+  }
+  if (item.pinId !== undefined) {
+    const id = item.pinId;
+    entries.push({ label: "Открепить от ARC Dock", run: () => arc.dockUnpin(id), restoreFocus: true });
+  } else {
+    entries.push({ label: "Закрепить в ARC Dock", run: () => arc.taskbarPin(item.key), restoreFocus: true });
+  }
+  if (running) {
+    entries.push("separator", {
+      label: item.windows.length > 1 ? "Закрыть все окна" : "Закрыть окно",
+      run: () => arc.taskbarClose(item.key),
+      // Focus goes back first, so when the closed window was the active one
+      // Windows passes activation on as usual instead of leaving it on the Dock.
+      restoreFocus: true,
+    });
+  }
+  return entries;
+}
+
+function menuItems(): HTMLButtonElement[] {
+  return [...menu.querySelectorAll<HTMLButtonElement>(".menu-item")];
+}
+
+function openMenu(item: TaskbarItem, anchor: HTMLElement): void {
+  closeMenu(false);
+  hideTooltip();
+  const buttons = menuEntries(item).map((entry) => {
+    if (entry === "separator") return h("div", { class: "menu-separator", role: "separator" });
+    const button = h("button", { class: "menu-item", type: "button", role: "menuitem" }, entry.label);
     button.addEventListener("click", () => {
-      if (!item.available) return flashFailure(button);
-      arc.launchPinned(item.id).catch(() => flashFailure(button));
+      closeMenu(entry.restoreFocus);
+      entry.run().catch(() => flashFailure(anchor));
     });
     return button;
   });
-  pinnedList.replaceChildren(...buttons);
-  return Promise.all(decodes);
+  menu.replaceChildren(h("div", { class: "menu-title", "aria-hidden": "true" }, item.name), ...buttons);
+  menu.setAttribute("aria-label", item.name);
+  menu.hidden = false;
+
+  const left = placeAbove(rectOf(anchor), { width: menu.offsetWidth, height: menu.offsetHeight }, window.innerWidth);
+  // Anchored to the bottom: it stays above the Dock while the window grows.
+  const bottom = window.innerHeight - dock.getBoundingClientRect().top + cssPx("--arc-tooltip-gap");
+  menu.style.left = `${left}px`;
+  menu.style.bottom = `${bottom}px`;
+  scheduleLayout();
+
+  arc
+    .dockMenuFocus(true, false)
+    .then(() => {
+      menuFocused = true;
+      menuItems()[0]?.focus();
+    })
+    .catch(() => {
+      // Without focus the menu still works with the mouse; it closes when
+      // the pointer leaves it for a moment.
+      menuFocused = false;
+    });
 }
 
-// ---- appearance ---------------------------------------------------------
+function closeMenu(restoreFocus: boolean): void {
+  clearTimeout(menuLeaveTimer);
+  if (menu.hidden) return;
+  menu.hidden = true;
+  menu.replaceChildren();
+  scheduleLayout();
+  if (menuFocused) {
+    menuFocused = false;
+    void arc.dockMenuFocus(false, restoreFocus).catch(() => undefined);
+  }
+}
+
+menu.addEventListener("keydown", (event) => {
+  const items = menuItems();
+  const index = items.indexOf(document.activeElement as HTMLButtonElement);
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeMenu(true);
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    items[(index + step + items.length) % items.length]?.focus();
+  } else if (event.key === "Tab") {
+    event.preventDefault();
+    items[(index + (event.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
+  }
+});
+// A click anywhere outside ARC deactivates the Dock window.
+window.addEventListener("blur", () => closeMenu(false));
+menu.addEventListener("pointerenter", () => clearTimeout(menuLeaveTimer));
+menu.addEventListener("pointerleave", () => {
+  if (menuFocused) return;
+  menuLeaveTimer = setTimeout(() => closeMenu(false), 1200);
+});
+
+// ---- apps -----------------------------------------------------------------
+
+interface ItemView {
+  item: TaskbarItem;
+  button: HTMLButtonElement;
+  img: HTMLImageElement;
+}
+
+let snapshot: TaskbarSnapshot | null = null;
+let iconSize = 32;
+const views = new Map<string, ItemView>();
+let renderDeferred = false;
+
+function iconUrl(item: TaskbarItem): string {
+  if (!item.icon) return "";
+  const px = Math.round(iconSize * window.devicePixelRatio);
+  return `${ICON_ORIGIN}/${item.icon}/${px}?v=${encodeURIComponent(item.iconVersion)}`;
+}
+
+function createView(item: TaskbarItem): ItemView {
+  const img = h("img", { alt: "", draggable: "false" });
+  img.addEventListener("error", () => img.classList.add("is-missing"));
+  img.addEventListener("load", () => img.classList.remove("is-missing"));
+  const button = h(
+    "button",
+    { class: "dock-item dock-app", type: "button", role: "listitem" },
+    img,
+    h("span", { class: "dock-indicator", "aria-hidden": "true" }),
+  );
+  const view: ItemView = { item, button, img };
+  bindTooltip(button);
+  button.addEventListener("click", () => {
+    if (suppressClick) return;
+    if (!view.item.available && view.item.windows.length === 0) return flashFailure(button);
+    arc.taskbarClick(view.item.key).catch(() => flashFailure(button));
+  });
+  // Middle click opens another instance, like the Windows taskbar.
+  button.addEventListener("auxclick", (event) => {
+    if (event.button !== 1 || !view.item.available) return;
+    arc.taskbarLaunch(view.item.key).catch(() => flashFailure(button));
+  });
+  button.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    openMenu(view.item, button);
+  });
+  button.addEventListener("pointerdown", (event) => startDrag(event, view));
+  return view;
+}
+
+function updateView(view: ItemView, item: TaskbarItem, foreground: number | undefined): void {
+  view.item = item;
+  const src = iconUrl(item);
+  if (view.img.getAttribute("src") !== src) {
+    if (src) view.img.src = src;
+    else view.img.classList.add("is-missing");
+  }
+  const label = itemLabel(item);
+  const state = indicatorState(item, foreground);
+  view.button.dataset["tooltip"] = label;
+  view.button.dataset["indicator"] = state;
+  view.button.dataset["attention"] = String(needsAttention(item));
+  view.button.dataset["pinned"] = String(item.pinId !== undefined);
+  view.button.setAttribute("aria-label", state === "none" ? label : `${label}, запущено`);
+  if (state === "active") view.button.setAttribute("aria-current", "true");
+  else view.button.removeAttribute("aria-current");
+  if (!item.available && item.windows.length === 0) view.button.setAttribute("aria-disabled", "true");
+  else view.button.removeAttribute("aria-disabled");
+  if (tooltipAnchor === view.button && tooltip.textContent !== label) showTooltip(view.button);
+}
+
+function render(): void {
+  if (!snapshot) return;
+  if (drag?.active) {
+    renderDeferred = true;
+    return;
+  }
+  const seen = new Set<string>();
+  const ordered: HTMLButtonElement[] = [];
+  for (const item of snapshot.items) {
+    seen.add(item.key);
+    let view = views.get(item.key);
+    if (!view) {
+      view = createView(item);
+      views.set(item.key, view);
+    }
+    updateView(view, item, snapshot.foreground);
+    ordered.push(view.button);
+  }
+  for (const [key, view] of views) {
+    if (!seen.has(key)) {
+      if (tooltipAnchor === view.button) hideTooltip();
+      view.button.remove();
+      views.delete(key);
+    }
+  }
+  const current = [...appList.children];
+  if (current.length !== ordered.length || current.some((el, i) => el !== ordered[i])) {
+    appList.replaceChildren(...ordered);
+  }
+}
+
+function decodeIcons(): Promise<unknown> {
+  return Promise.all([...views.values()].map((v) => v.img.decode().catch(() => undefined)));
+}
+
+// ---- snapshot + delta -----------------------------------------------------
+
+let resyncing: Promise<void> | null = null;
+
+function resync(): Promise<void> {
+  resyncing ??= arc
+    .getTaskbarSnapshot()
+    .then((next) => {
+      snapshot = next;
+      render();
+    })
+    .catch((e: unknown) => void arc.log("error", `get_taskbar_snapshot failed: ${String(e)}`))
+    .finally(() => {
+      resyncing = null;
+    });
+  return resyncing;
+}
+
+function onDelta(delta: TaskbarDelta): void {
+  if (!snapshot || resyncing) return; // the coming snapshot includes it
+  if (delta.rev === snapshot.rev || delta.baseRev < snapshot.rev) return; // stale
+  const next = applyDelta(snapshot, delta);
+  if (!next) {
+    void resync();
+    return;
+  }
+  snapshot = next;
+  render();
+}
+
+// ---- drag-and-drop reordering of pinned apps -------------------------------
+
+interface DragState {
+  view: ItemView;
+  pointerId: number;
+  startX: number;
+  active: boolean;
+  before: string[];
+}
+
+let drag: DragState | null = null;
+let suppressClick = false;
+
+function pinnedButtons(): HTMLButtonElement[] {
+  return [...appList.querySelectorAll<HTMLButtonElement>('.dock-app[data-pinned="true"]')];
+}
+
+function pinnedKeys(): string[] {
+  const keys: string[] = [];
+  for (const button of pinnedButtons()) {
+    for (const [key, view] of views) if (view.button === button) keys.push(key);
+  }
+  return keys;
+}
+
+function startDrag(event: PointerEvent, view: ItemView): void {
+  if (event.button !== 0 || view.item.pinId === undefined || !menu.hidden) return;
+  drag = { view, pointerId: event.pointerId, startX: event.clientX, active: false, before: pinnedKeys() };
+}
+
+function finishDrag(commit: boolean): void {
+  const state = drag;
+  drag = null;
+  if (!state?.active) return;
+  state.view.button.classList.remove("is-dragging");
+  suppressClick = true;
+  setTimeout(() => (suppressClick = false), 0);
+  const after = pinnedKeys();
+  const changed = after.some((key, i) => key !== state.before[i]);
+  if (commit && changed) {
+    const ids = after.map((key) => views.get(key)?.item.pinId).filter((id): id is string => !!id);
+    arc.dockReorderPins(ids).catch(() => {
+      flashFailure(state.view.button);
+      render();
+    });
+  }
+  if (!commit || !changed || renderDeferred) {
+    // Back to snapshot order; a committed order arrives as a delta.
+    renderDeferred = false;
+    if (!(commit && changed)) render();
+  }
+}
+
+appList.addEventListener("pointermove", (event) => {
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const dragged = drag.view.button;
+  if (!drag.active) {
+    if (Math.abs(event.clientX - drag.startX) < DRAG_THRESHOLD_PX) return;
+    drag.active = true;
+    hideTooltip();
+    dragged.setPointerCapture(event.pointerId);
+    dragged.classList.add("is-dragging");
+  }
+  // Pinned items stay first: the dragged one moves only among them.
+  const others = pinnedButtons().filter((b) => b !== dragged);
+  const before = others.find((b) => {
+    const r = b.getBoundingClientRect();
+    return event.clientX < r.left + r.width / 2;
+  });
+  if (before) {
+    if (dragged.nextElementSibling !== before) appList.insertBefore(dragged, before);
+  } else {
+    const last = others.at(-1);
+    if (last && last.nextElementSibling !== dragged) last.after(dragged);
+  }
+});
+appList.addEventListener("pointerup", (event) => {
+  if (drag && event.pointerId === drag.pointerId) finishDrag(true);
+});
+appList.addEventListener("pointercancel", () => finishDrag(false));
+window.addEventListener("blur", () => finishDrag(false));
+
+// ---- appearance -----------------------------------------------------------
 
 let stopFollowingTheme = (): void => {};
 
@@ -188,14 +497,17 @@ function applyAppearance(config: ArcConfig): void {
   applyReducedMotion(config.appearance.reduceMotion);
 }
 
-function applyState(state: DockState): Promise<unknown> {
+function applyDockState(state: DockState): void {
   const root = document.documentElement;
   root.dataset["material"] = state.systemBackdrop ? "system" : "fallback";
   root.style.setProperty("--arc-dock-icon", `${state.iconSize}px`);
-  return renderPinned(state);
+  if (state.iconSize !== iconSize) {
+    iconSize = state.iconSize;
+    render();
+  }
 }
 
-// ---- startup ------------------------------------------------------------
+// ---- startup --------------------------------------------------------------
 
 async function main(): Promise<void> {
   forwardErrorsToLog();
@@ -216,29 +528,28 @@ async function main(): Promise<void> {
     if (tooltipAnchor === clock) showTooltip(clock);
   });
 
-  const [config, state] = await Promise.all([arc.getConfig(), arc.getDockState()]);
-  applyAppearance(config);
-  const iconsDecoded = applyState(state);
-
+  // Subscribe before the first snapshot so no change is missed.
+  await arc.onTaskbarDelta(onDelta);
   await arc.onConfigChanged((next) => {
     applyAppearance(next);
-    // Icon size or pins may have changed.
     arc
       .getDockState()
-      .then(applyState)
+      .then(applyDockState)
       .catch((e: unknown) => void arc.log("error", `get_dock_state failed: ${String(e)}`));
   });
 
+  const [config, state] = await Promise.all([arc.getConfig(), arc.getDockState()]);
+  applyAppearance(config);
+  applyDockState(state);
+  await resync();
+
   // Re-request icons at the new pixel density when the DPI changes.
-  const dpr = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-  dpr.addEventListener("change", () => {
-    arc.getDockState().then(applyState).catch(() => undefined);
-  });
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", render);
 
   // Show the Dock only after fonts and icons are ready, so it never appears
   // half-drawn; a slow icon cannot hold it back for long.
   await Promise.race([
-    Promise.all([document.fonts.ready, iconsDecoded]),
+    Promise.all([document.fonts.ready, decodeIcons()]),
     new Promise((resolve) => setTimeout(resolve, FIRST_PAINT_TIMEOUT_MS)),
   ]);
   dock.hidden = false;

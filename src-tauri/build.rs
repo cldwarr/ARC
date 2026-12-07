@@ -13,6 +13,14 @@ fn main() {
             "launch_pinned",
             "open_start_menu",
             "log_from_frontend",
+            "get_taskbar_snapshot",
+            "taskbar_click",
+            "taskbar_launch",
+            "taskbar_close",
+            "taskbar_pin",
+            "dock_unpin",
+            "dock_reorder_pins",
+            "dock_menu_focus",
         ]),
     ))
     .expect("failed to run tauri-build");

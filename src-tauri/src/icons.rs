@@ -1,9 +1,11 @@
 //! `arc-icon://` — application icons for the frontend (ADR-0003).
 //!
-//! URL shape: `http://arc-icon.localhost/pinned/<pin-id>/<pixels>?v=<version>`
+//! URL shapes: `http://arc-icon.localhost/pinned/<pin-id>/<pixels>?v=<version>`
+//! and `/app/<icon-hash>/<pixels>` for running apps the taskbar knows about.
 //! (WebView2 serves custom schemes over `http://<scheme>.localhost`).
-//! Only icons of configured pins are served — a page cannot ask for the icon
-//! of an arbitrary path. Extraction runs on the shell worker; PNGs are cached
+//! Only icons of configured pins and of running taskbar apps are served — a
+//! page cannot ask for the icon of an arbitrary path. Extraction runs on the
+//! shell worker; PNGs are cached
 //! in memory, keyed by target and size.
 
 use std::collections::HashMap;
@@ -14,6 +16,7 @@ use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{Manager, UriSchemeContext, UriSchemeResponder, Wry};
 
 use crate::state::AppState;
+use crate::taskbar::TaskbarService;
 
 pub const SCHEME: &str = "arc-icon";
 const MIN_PX: u32 = 16;
@@ -44,18 +47,29 @@ impl IconCache {
     }
 }
 
-/// Parses `/pinned/<id>/<px>`.
-fn parse_path(path: &str) -> Option<(&str, u32)> {
+#[derive(Debug, PartialEq, Eq)]
+enum Source<'a> {
+    /// A configured pin, by id.
+    Pinned(&'a str),
+    /// A running app known to the taskbar, by icon hash.
+    App(&'a str),
+}
+
+/// Parses `/pinned/<id>/<px>` and `/app/<hash>/<px>`.
+fn parse_path(path: &str) -> Option<(Source<'_>, u32)> {
     let mut parts = path.trim_start_matches('/').split('/');
-    if parts.next()? != "pinned" {
-        return None;
-    }
+    let kind = parts.next()?;
     let id = parts.next()?;
     let px: u32 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() || !arc_core::config::is_valid_pin_id(id) {
+    if parts.next().is_some() {
         return None;
     }
-    Some((id, px.clamp(MIN_PX, MAX_PX)))
+    let source = match kind {
+        "pinned" if arc_core::config::is_valid_pin_id(id) => Source::Pinned(id),
+        "app" if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) => Source::App(id),
+        _ => return None,
+    };
+    Some((source, px.clamp(MIN_PX, MAX_PX)))
 }
 
 fn respond_status(responder: UriSchemeResponder, status: StatusCode) {
@@ -70,17 +84,20 @@ pub fn handle(
     request: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    let Some((id, px)) = parse_path(request.uri().path()) else {
+    let Some((source, px)) = parse_path(request.uri().path()) else {
         return respond_status(responder, StatusCode::BAD_REQUEST);
     };
     let state = ctx.app_handle().state::<AppState>();
-    let target = state
-        .config()
-        .dock
-        .pinned
-        .iter()
-        .find(|p| p.id == id)
-        .map(|p| crate::dock::shell_target(&p.target));
+    let target = match source {
+        Source::Pinned(id) => state
+            .config()
+            .dock
+            .pinned
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| crate::dock::shell_target(&p.target)),
+        Source::App(hash) => ctx.app_handle().state::<TaskbarService>().icon_target(hash),
+    };
     let Some(target) = target else {
         return respond_status(responder, StatusCode::NOT_FOUND);
     };
@@ -122,13 +139,23 @@ fn respond_png(responder: UriSchemeResponder, png: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_path;
+    use super::{Source, parse_path};
 
     #[test]
     fn valid_paths_parse() {
-        assert_eq!(parse_path("/pinned/terminal/64"), Some(("terminal", 64)));
-        assert_eq!(parse_path("/pinned/x/4000"), Some(("x", 256)));
-        assert_eq!(parse_path("/pinned/x/1"), Some(("x", 16)));
+        assert_eq!(
+            parse_path("/pinned/terminal/64"),
+            Some((Source::Pinned("terminal"), 64))
+        );
+        assert_eq!(
+            parse_path("/pinned/x/4000"),
+            Some((Source::Pinned("x"), 256))
+        );
+        assert_eq!(parse_path("/pinned/x/1"), Some((Source::Pinned("x"), 16)));
+        assert_eq!(
+            parse_path("/app/00ff00ff00ff00ff/32"),
+            Some((Source::App("00ff00ff00ff00ff"), 32))
+        );
     }
 
     #[test]
@@ -138,5 +165,7 @@ mod tests {
         assert_eq!(parse_path("/file/C:/x/64"), None);
         assert_eq!(parse_path("/pinned/x/big"), None);
         assert_eq!(parse_path("/pinned/x/64/extra"), None);
+        assert_eq!(parse_path("/app/not-a-hash/32"), None);
+        assert_eq!(parse_path("/app/00ff00ff00ff00f/32"), None);
     }
 }
