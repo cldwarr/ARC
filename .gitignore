@@ -3,7 +3,7 @@
 **/*.rs.bk
 
 # Node / Vite
-/node_modules/
+node_modules/
 /dist/
 
 # Tauri generated
