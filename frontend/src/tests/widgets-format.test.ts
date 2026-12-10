@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { MediaSession } from "@contracts/MediaSession";
 import type { WidgetManifest } from "@contracts/WidgetManifest";
 import {
+  zoneDate,
+  offsetSentence,
   clockLabel,
   mediaLabel,
   mediaTitle,
@@ -89,5 +91,21 @@ describe("media text", () => {
     expect(mediaTitle({ ...session, title: "" })).toBe("onda andar");
     const { sourceName: _, ...bare } = session;
     expect(mediaLabel({ ...bare, artist: "" })).toBe("blue trash bag");
+  });
+});
+
+describe("clock panel text", () => {
+  const moment = new Date(Date.UTC(2026, 11, 8, 12, 0));
+
+  it("names the zone's date", () => {
+    expect(zoneDate(moment, "UTC")).toBe("вторник, 8 декабря");
+    expect(zoneDate(moment, "Pacific/Kiritimati")).toBe("среда, 9 декабря");
+  });
+
+  it("says how the zone differs from local time", () => {
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(offsetSentence(moment, local)).toBe("Как у вас");
+    expect(offsetSentence(moment, "Etc/GMT-14")).toMatch(/^На .+ впереди вас$/);
+    expect(offsetSentence(moment, "Etc/GMT+12")).toMatch(/^На .+ позади вас$/);
   });
 });

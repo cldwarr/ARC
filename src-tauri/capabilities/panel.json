@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "panel",
+  "description": "ARC Panels (Expanded widget views): read the theme and the widget data, run the widget commands their manifests allow (only for their own instance), report their size and pin state, close themselves.",
+  "windows": ["panel-*"],
+  "permissions": [
+    "core:event:default",
+    "allow-get-config",
+    "allow-log-from-frontend",
+    "allow-get-widgets",
+    "allow-widget-command",
+    "allow-panel-set-size",
+    "allow-panel-set-pinned",
+    "allow-panel-close",
+    "allow-panel-hidden"
+  ]
+}

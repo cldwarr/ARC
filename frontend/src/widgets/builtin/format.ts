@@ -104,3 +104,47 @@ export function mediaLabel(s: MediaSession): string {
   const what = title && artist ? `${title} — ${artist}` : title || artist;
   return s.sourceName ? `${what} · ${s.sourceName}` : what;
 }
+
+/** `понедельник, 8 декабря` in the zone. */
+export function zoneDate(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("ru-RU", { timeZone, weekday: "long", day: "numeric", month: "long" }).format(date);
+}
+
+/** `На 6 ч впереди вас`, `На 5:30 позади вас`, `Как у вас`. */
+export function offsetSentence(date: Date, timeZone: string): string {
+  const diff = zoneOffsetMinutes(date, timeZone) + date.getTimezoneOffset();
+  if (diff === 0) return "Как у вас";
+  const abs = Math.abs(diff);
+  const hours = Math.floor(abs / 60);
+  const minutes = abs % 60;
+  const amount = minutes === 0 ? `${hours}${NBSP}ч` : `${hours}:${String(minutes).padStart(2, "0")}`;
+  return `На ${amount} ${diff > 0 ? "впереди" : "позади"} вас`;
+}
+
+/** Dock cells a widget size takes: 1×1, 2×1, 3×1. */
+export function cellsOf(size: "s" | "m" | "l"): number {
+  return size === "l" ? 3 : size === "m" ? 2 : 1;
+}
+
+/**
+ * Clock hand angles in degrees (0 = 12 o'clock, clockwise) for `date` in
+ * `timeZone`. The hour hand moves with the minutes.
+ */
+export function handAngles(date: Date, timeZone: string): { hour: number; minute: number } {
+  const utcMinutes = Math.floor(date.getTime() / 60_000);
+  const local = (((utcMinutes + zoneOffsetMinutes(date, timeZone)) % 1440) + 1440) % 1440;
+  const minute = local % 60;
+  const hour = Math.floor(local / 60) % 12;
+  return { hour: hour * 30 + minute * 0.5, minute: minute * 6 };
+}
+
+/** Stroke dash offset that fills `value` % of a ring of `circumference`. */
+export function ringOffset(value: number, circumference: number): number {
+  const clamped = Math.min(100, Math.max(0, value));
+  return Math.round(circumference * (1 - clamped / 100) * 100) / 100;
+}
+
+/** A load value as a bare number for a small gauge: `42`, `—` without data. */
+export function gaugeText(value: number | undefined): string {
+  return value === undefined ? "—" : String(Math.round(Math.min(100, Math.max(0, value))));
+}

@@ -9,7 +9,7 @@ use std::time::Duration;
 use arc_contracts::{
     ArcConfig, ErrorCode, IpcError, MediaPlayback, MediaSession, MediaState, SystemMetrics,
     WIDGET_SDK_VERSION, WhenHidden, WidgetCommand, WidgetData, WidgetInstance, WidgetPayload,
-    WidgetProviderId, WidgetsSnapshot, events,
+    WidgetPresentation, WidgetProviderId, WidgetsSnapshot, events,
 };
 use arc_platform_windows::media::{self, MediaAction, MediaWatcher};
 use arc_platform_windows::metrics;
@@ -78,6 +78,16 @@ impl WidgetsService {
         &self.registry
     }
 
+    /// Whether `instance` exists and its widget has an Expanded view.
+    pub fn has_expanded(&self, instance: &str) -> bool {
+        lock(&self.inner)
+            .instances
+            .iter()
+            .find(|i| i.id == instance)
+            .and_then(|i| self.registry.get(&i.widget))
+            .is_some_and(|m| m.presentations.contains(&WidgetPresentation::Expanded))
+    }
+
     /// Whether `provider` pauses while no Dock is visible: only if every
     /// widget reading from it asks for that.
     fn pauses(&self, instances: &[WidgetInstance], provider: WidgetProviderId) -> bool {
@@ -131,6 +141,9 @@ impl WidgetsService {
         drop(inner);
         if changed {
             dock::emit_to_docks(&self.app, events::WIDGET_INSTANCES, &instances);
+            crate::panels::emit_to_panels(&self.app, events::WIDGET_INSTANCES, &instances);
+            let ids: Vec<String> = instances.iter().map(|i| i.id.clone()).collect();
+            crate::panels::retain(&self.app, &ids);
         }
     }
 
@@ -200,6 +213,7 @@ impl WidgetsService {
         let app = self.app.clone();
         Arc::new(move |data: WidgetData| {
             dock::emit_to_docks(&app, events::WIDGET_DATA, &data);
+            crate::panels::emit_to_panels(&app, events::WIDGET_DATA, &data);
         })
     }
 

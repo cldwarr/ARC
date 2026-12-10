@@ -7,11 +7,13 @@
  */
 import "@fontsource-variable/inter";
 import "../styles/base.css";
+import "../widgets/compact.css";
 import "./dock.css";
 
 import type { ArcConfig } from "@contracts/ArcConfig";
 import type { DockAlignment } from "@contracts/DockAlignment";
 import type { DockLayout } from "@contracts/DockLayout";
+import type { DockMagnify } from "@contracts/DockMagnify";
 import type { DockOverlay } from "@contracts/DockOverlay";
 import type { DockState } from "@contracts/DockState";
 import type { RectDip } from "@contracts/RectDip";
@@ -20,13 +22,22 @@ import type { SystemSurface } from "@contracts/SystemSurface";
 import type { TaskbarDelta } from "@contracts/TaskbarDelta";
 import type { TaskbarItem } from "@contracts/TaskbarItem";
 import type { TaskbarSnapshot } from "@contracts/TaskbarSnapshot";
+import type { TrayState } from "@contracts/TrayState";
+import type { WidgetDrag } from "@contracts/WidgetDrag";
+import type { WidgetInstance } from "@contracts/WidgetInstance";
+import type { WidgetManifest } from "@contracts/WidgetManifest";
+import type { WidgetSize } from "@contracts/WidgetSize";
+import type { DragDropEvent } from "@tauri-apps/api/webview";
 import { h } from "../components/dom";
-import { afterAnimation, animate, timeToken } from "../components/motion";
+import { afterAnimation, animate, duration, timeToken } from "../components/motion";
 import { arc, forwardErrorsToLog } from "../services/ipc";
 import { applyReducedMotion, applyTheme } from "../services/theme";
 import { formatClock, startClock } from "./clock";
 import { type DockMetrics, computeLayout, placeAbove, placeTooltip, sameLayout } from "./geometry";
+import { dropIndex, insideRect, pinnablePaths } from "./drop";
+import { cellsOf } from "../widgets/builtin/format";
 import { anchorPoint, dragOffset, glideDeltas, itemOffset } from "./glide";
+import { Magnifier, type RowItem } from "./magnifier";
 import {
   batteryFill,
   batteryLabel,
@@ -39,6 +50,7 @@ import {
 } from "./system";
 import { applyDelta, indicatorState, itemLabel, needsAttention } from "./taskbar";
 import { builtinWidgets } from "../widgets/builtin";
+import { bindTrayButton, dockedItems, hiddenItems, trayLabel } from "../tray/tray-input";
 import { WidgetHost } from "../widgets/host";
 
 const ICON_ORIGIN = "http://arc-icon.localhost";
@@ -59,6 +71,11 @@ const clockTime = element<HTMLElement>(".dock-clock-time");
 const clockDate = element<HTMLElement>(".dock-clock-date");
 const tooltip = element<HTMLElement>("#dock-tooltip");
 const menu = element<HTMLElement>("#dock-menu");
+const surface = (() => {
+  const path = document.querySelector<SVGPathElement>(".dock-surface path");
+  if (!path) throw new Error("ARC Dock markup is missing .dock-surface path");
+  return path;
+})();
 
 function cssPx(name: string): number {
   const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
@@ -89,6 +106,67 @@ function restingRect(el: HTMLElement): RectDip {
   };
 }
 
+/** How far `el` is moved aside by the hover magnification (E15). */
+function magShift(el: HTMLElement): number {
+  return Number.parseFloat(el.style.getPropertyValue("--mag-x")) || 0;
+}
+
+/** Where `el` sits without the magnification shift. */
+function unmagnifiedRect(el: HTMLElement): RectDip {
+  const r = rectOf(el);
+  return { ...r, x: r.x - magShift(el) };
+}
+
+function cssNumber(name: string, fallback: number): number {
+  const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+  return Number.isFinite(value) ? value : fallback;
+}
+
+// ---- hover magnification and the water surface (E15) --------------------
+
+function magnifyRow(): RowItem[] {
+  const out: RowItem[] = [{ el: startButton, icon: startButton.querySelector<SVGElement>(".dock-glyph") }];
+  for (const el of appList.children) {
+    if (el instanceof HTMLElement && el.classList.contains("dock-app")) {
+      out.push({ el, icon: el.querySelector<HTMLElement>("img") });
+    }
+  }
+  out.push({ el: separator, icon: null });
+  for (const slot of widgetSlots()) if (!slot.hidden) out.push({ el: slot, icon: null });
+  out.push({ el: systemGroup, icon: null }, { el: clock, icon: null });
+  return out;
+}
+
+/** Dock settings for the magnification (Studio → ARC Dock). */
+let magnifySettings: DockMagnify = { enabled: true, size: "medium", width: "normal", water: true };
+
+const magnifier = new Magnifier({
+  dock,
+  surface,
+  row: magnifyRow,
+  allowed: () =>
+    ready &&
+    menu.hidden &&
+    !drag?.active &&
+    !widgetDrag?.active &&
+    !fileDrop &&
+    !studioDrop &&
+    magnifySettings.enabled &&
+    duration("spring") > 0,
+  restingDock: () => restingRect(dock),
+  dockRadius: () => radiusOf(dock),
+  params: () => ({
+    maxScale: cssNumber(`--arc-dock-magnify-${magnifySettings.size}`, 1),
+    spread:
+      cssNumber(`--arc-dock-magnify-${magnifySettings.width}`, 1) * (startButton.offsetWidth + cssPx("--arc-dock-gap")),
+  }),
+  water: () => magnifySettings.water,
+  envelopeChanged: () => scheduleLayout(),
+});
+
+window.addEventListener("pointermove", (event) => magnifier.track(event.clientX, event.clientY));
+document.documentElement.addEventListener("pointerleave", () => magnifier.leave());
+
 function readMetrics(): DockMetrics {
   return {
     headroom: cssPx("--arc-dock-headroom"),
@@ -109,6 +187,8 @@ function overlays(): DockOverlay[] {
   const out: DockOverlay[] = [];
   if (!tooltip.hidden && tooltipBox) out.push({ rect: tooltipBox, radius: radiusOf(tooltip) });
   if (!menu.hidden) out.push({ rect: restingRect(menu), radius: radiusOf(menu) });
+  const hover = magnifier.envelope();
+  if (hover) out.push(hover);
   return out;
 }
 
@@ -136,7 +216,10 @@ function scheduleLayout(): void {
   });
 }
 
-new ResizeObserver(scheduleLayout).observe(dock);
+new ResizeObserver(() => {
+  scheduleLayout();
+  magnifier.redraw();
+}).observe(dock);
 // The window grows for menus; re-measure once it has.
 window.addEventListener("resize", scheduleLayout);
 
@@ -151,7 +234,7 @@ let tooltipFade: Animation | null = null;
 
 function tooltipDelayMs(): number {
   const ms = timeToken("--arc-tooltip-delay");
-  return ms > 0 ? ms : 500;
+  return Number.isFinite(ms) && ms >= 0 ? ms : 0;
 }
 
 function showTooltip(anchor: HTMLElement): void {
@@ -170,7 +253,8 @@ function showTooltip(anchor: HTMLElement): void {
     rectOf(anchor),
     { width: tooltip.offsetWidth, height: tooltip.offsetHeight },
     { width: window.innerWidth, height: window.innerHeight },
-    restingRect(dock).y,
+    // Above the raised surface while the Dock is magnified.
+    restingRect(dock).y - magnifier.lift(),
     cssPx("--arc-tooltip-gap"),
   );
   tooltip.style.transform = `translate(${placed.x}px, ${placed.y}px)`;
@@ -180,10 +264,11 @@ function showTooltip(anchor: HTMLElement): void {
     animate(
       tooltip,
       [
-        { opacity: 0, translate: "0 4px" },
-        { opacity: 1, translate: "0 0" },
+        { opacity: 0, translate: "0 6px", scale: "0.94" },
+        { opacity: 1, translate: "0 0", scale: "1" },
       ],
-      "fast",
+      "spring",
+      "spring",
     );
   }
 }
@@ -210,8 +295,9 @@ function bindTooltip(anchor: HTMLElement): void {
   anchor.addEventListener("pointerenter", () => {
     clearTimeout(tooltipTimer);
     // Moving between items while a tooltip is open switches instantly.
-    if (!tooltip.hidden) showTooltip(anchor);
-    else tooltipTimer = setTimeout(() => showTooltip(anchor), tooltipDelayMs());
+    const delay = tooltipDelayMs();
+    if (!tooltip.hidden || delay === 0) showTooltip(anchor);
+    else tooltipTimer = setTimeout(() => showTooltip(anchor), delay);
   });
   anchor.addEventListener("pointerleave", (event) => {
     const next = event.relatedTarget;
@@ -234,7 +320,7 @@ let previewTimer: ReturnType<typeof setTimeout> | undefined;
 
 function previewDelayMs(): number {
   const ms = timeToken("--arc-preview-delay");
-  return ms > 0 ? ms : 400;
+  return Number.isFinite(ms) && ms >= 0 ? ms : 0;
 }
 
 function requestPreview(view: ItemView): void {
@@ -243,7 +329,11 @@ function requestPreview(view: ItemView): void {
   previewOpen = true;
   hideTooltip();
   arc
-    .previewShow({ key: view.item.key, anchor: rectOf(view.button), dockTop: restingRect(dock).y })
+    .previewShow({
+      key: view.item.key,
+      anchor: unmagnifiedRect(view.button),
+      dockTop: restingRect(dock).y - magnifier.lift(),
+    })
     .catch((e: unknown) => void arc.log("warn", `preview_show failed: ${String(e)}`));
 }
 
@@ -258,19 +348,23 @@ function leavePreview(now: boolean): void {
 function bindPreview(view: ItemView): void {
   view.button.addEventListener("pointerenter", () => {
     clearTimeout(previewTimer);
+    // An app without windows has no preview: the open one goes at once.
     if (view.item.windows.length === 0) {
-      leavePreview(false);
+      leavePreview(true);
       return;
     }
     // Moving from one app to another swaps the preview at once (no delay,
-    // no appear animation); the first one waits like a tooltip.
-    if (previewOpen) requestPreview(view);
-    else previewTimer = setTimeout(() => requestPreview(view), previewDelayMs());
+    // no appear animation); the first one waits `--arc-preview-delay` (0 now).
+    const delay = previewDelayMs();
+    if (previewOpen || delay === 0) requestPreview(view);
+    else previewTimer = setTimeout(() => requestPreview(view), delay);
   });
   view.button.addEventListener("pointerleave", (event) => {
     const next = event.relatedTarget;
     if (next instanceof Element && next.closest(".dock-app")) return; // its enter decides
-    leavePreview(false);
+    // Elsewhere on the Dock (widgets, Start, tray) the preview goes at once;
+    // only leaving the Dock (towards the card) keeps it for the grace time.
+    leavePreview(next instanceof Node && dock.contains(next));
   });
   view.button.addEventListener("pointerdown", () => leavePreview(true));
 }
@@ -285,9 +379,19 @@ function flashFailure(button: HTMLElement): void {
 
 // ---- context menu (E8) ----------------------------------------------------
 
-type MenuEntry =
-  | { label: string; run: () => Promise<unknown>; restoreFocus: boolean }
-  | "separator";
+interface MenuAction {
+  label: string;
+  run: () => Promise<unknown>;
+  restoreFocus: boolean;
+}
+
+/** A row of choices, one of them current (a widget's size, its look). */
+interface MenuSegments {
+  label: string;
+  options: Array<{ label: string; hint: string; checked: boolean; run: () => Promise<unknown> }>;
+}
+
+type MenuEntry = MenuAction | { segments: MenuSegments } | "separator";
 
 let menuFocused = false;
 let menuLeaveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -331,13 +435,39 @@ function menuItems(): HTMLButtonElement[] {
   return [...menu.querySelectorAll<HTMLButtonElement>(".menu-item")];
 }
 
-function openMenu(item: TaskbarItem, anchor: HTMLElement): void {
+function menuSegments({ label, options }: MenuSegments, anchor: HTMLElement): HTMLElement {
+  const row = h("div", { class: "menu-segments", role: "group", "aria-label": label });
+  for (const option of options) {
+    const button = h(
+      "button",
+      {
+        class: "menu-item menu-segment",
+        type: "button",
+        role: "menuitemradio",
+        "aria-checked": String(option.checked),
+        "aria-label": `${label}: ${option.hint}`,
+        title: option.hint,
+      },
+      option.label,
+    );
+    button.addEventListener("click", () => {
+      closeMenu(true);
+      if (!option.checked) option.run().catch(() => flashFailure(anchor));
+    });
+    row.append(button);
+  }
+  return h("div", { class: "menu-group" }, h("div", { class: "menu-label", "aria-hidden": "true" }, label), row);
+}
+
+function openMenu(title: string, entries: readonly MenuEntry[], anchor: HTMLElement): void {
+  magnifier.leave();
   leavePreview(true);
   closeMenu(false);
   finishMenuClose();
   hideTooltip();
-  const buttons = menuEntries(item).map((entry) => {
+  const buttons = entries.map((entry) => {
     if (entry === "separator") return h("div", { class: "menu-separator", role: "separator" });
+    if ("segments" in entry) return menuSegments(entry.segments, anchor);
     const button = h("button", { class: "menu-item", type: "button", role: "menuitem" }, entry.label);
     button.addEventListener("click", () => {
       closeMenu(entry.restoreFocus);
@@ -345,8 +475,8 @@ function openMenu(item: TaskbarItem, anchor: HTMLElement): void {
     });
     return button;
   });
-  menu.replaceChildren(h("div", { class: "menu-title", "aria-hidden": "true" }, item.name), ...buttons);
-  menu.setAttribute("aria-label", item.name);
+  menu.replaceChildren(h("div", { class: "menu-title", "aria-hidden": "true" }, title), ...buttons);
+  menu.setAttribute("aria-label", title);
   menu.hidden = false;
 
   const left = placeAbove(rectOf(anchor), { width: menu.offsetWidth, height: menu.offsetHeight }, window.innerWidth);
@@ -477,6 +607,9 @@ function createView(item: TaskbarItem): ItemView {
   button.addEventListener("click", () => {
     if (suppressClick) return;
     if (!view.item.available && view.item.windows.length === 0) return flashFailure(button);
+    const launching = view.item.windows.length === 0;
+    const minimising = !launching && view.item.windows.length === 1 && button.dataset["indicator"] === "active";
+    iconMotion(img, launching ? "launch" : minimising ? "dip" : "hop");
     arc.taskbarClick(view.item.key).catch(() => flashFailure(button));
   });
   // Middle click opens another instance, like the Windows taskbar.
@@ -486,7 +619,7 @@ function createView(item: TaskbarItem): ItemView {
   });
   button.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    openMenu(view.item, button);
+    openMenu(view.item.name, menuEntries(view.item), button);
   });
   button.addEventListener("pointerdown", (event) => startDrag(event, view));
   return view;
@@ -504,6 +637,7 @@ function updateView(view: ItemView, item: TaskbarItem, foreground: number | unde
   view.button.dataset["tooltip"] = label;
   view.button.dataset["preview"] = String(item.windows.length > 0);
   view.button.dataset["indicator"] = state;
+  view.button.dataset["windows"] = item.windows.length > 1 ? "many" : item.windows.length === 1 ? "one" : "none";
   view.button.dataset["attention"] = String(needsAttention(item));
   view.button.dataset["pinned"] = String(item.pinId !== undefined);
   view.button.setAttribute("aria-label", state === "none" ? label : `${label}, запущено`);
@@ -530,8 +664,8 @@ function glideTargets(): Map<string, HTMLElement> {
     ["#clock", clock],
   ]);
   for (const [key, view] of views) if (view.button.isConnected) out.set(key, view.button);
-  for (const slot of widgetGroup.children) {
-    if (slot instanceof HTMLElement && !slot.hidden) out.set(`widget:${slot.dataset["instance"] ?? ""}`, slot);
+  for (const slot of widgetSlots()) {
+    if (!slot.hidden) out.set(`widget:${slot.dataset["instance"] ?? ""}`, slot);
   }
   return out;
 }
@@ -539,7 +673,7 @@ function glideTargets(): Map<string, HTMLElement> {
 function measureOffsets(targets: ReadonlyMap<string, HTMLElement>): Map<string, number> {
   const box = rectOf(dock);
   const out = new Map<string, number>();
-  for (const [key, el] of targets) out.set(key, itemOffset(rectOf(el), box, alignment));
+  for (const [key, el] of targets) out.set(key, itemOffset(unmagnifiedRect(el), box, alignment));
   return out;
 }
 
@@ -573,7 +707,7 @@ function withGlide(change: () => void, skip?: HTMLElement): void {
 }
 
 interface Leaving {
-  button: HTMLButtonElement;
+  button: HTMLElement;
   offset: number;
   top: number;
   width: number;
@@ -582,7 +716,7 @@ interface Leaving {
 /** A removed app fades out where it stood while its neighbours close the gap. */
 function leaveGhost({ button, offset, top, width }: Leaving): void {
   const box = rectOf(dock);
-  const ghost = button.cloneNode(true) as HTMLButtonElement;
+  const ghost = button.cloneNode(true) as HTMLElement;
   ghost.classList.add("dock-ghost");
   ghost.removeAttribute("role");
   ghost.removeAttribute("aria-current");
@@ -606,14 +740,51 @@ function leaveGhost({ button, offset, top, width }: Leaving): void {
 }
 
 function enter(el: HTMLElement): void {
+  // Springs in with a light overshoot (E5).
   animate(
     el,
     [
-      { opacity: 0, scale: "0.5" },
+      { opacity: 0, scale: "0.4" },
       { opacity: 1, scale: "1" },
     ],
-    "base",
-    "emphasized",
+    "spring",
+    "spring",
+  );
+}
+
+/**
+ * Click feedback on the icon (E5, Windows 11 style): it hops up when a
+ * window comes forward, dips when the window minimises, and bounces twice
+ * while an app launches. Only the icon's `translate` moves.
+ */
+function iconMotion(icon: Element, kind: "hop" | "dip" | "launch"): void {
+  const hop = cssPx("--arc-icon-hop");
+  const high = cssPx("--arc-icon-launch-hop");
+  if (kind === "launch") {
+    animate(
+      icon,
+      [
+        { translate: "0 0" },
+        { translate: `0 -${high}px`, offset: 0.22 },
+        { translate: "0 0", offset: 0.48 },
+        { translate: `0 -${high / 2}px`, offset: 0.68 },
+        { translate: "0 0" },
+      ],
+      "bounce",
+    );
+    return;
+  }
+  // Out, back past the rest position a little, settle.
+  const y = kind === "hop" ? -hop : hop * 0.7;
+  animate(
+    icon,
+    [
+      { translate: "0 0" },
+      { translate: `0 ${y}px`, offset: 0.3 },
+      { translate: `0 ${-y * 0.25}px`, offset: 0.65 },
+      { translate: "0 0" },
+    ],
+    "spring",
   );
 }
 
@@ -628,7 +799,7 @@ function render(): void {
   const leaving: Leaving[] = [];
   withGlide(() => {
     const seen = new Set<string>();
-    const ordered: HTMLButtonElement[] = [];
+    const ordered: HTMLElement[] = [];
     for (const item of current.items) {
       seen.add(item.key);
       let view = views.get(item.key);
@@ -655,6 +826,17 @@ function render(): void {
         views.delete(key);
       }
     }
+    // A gap for dropped files stays among the pins until the new pin takes it.
+    const pinCount = current.items.filter((item) => item.pinId !== undefined).length;
+    const gap = fileDrop;
+    if (gap?.slot.isConnected) {
+      if (gap.landing && pinCount > gap.pinsBefore) {
+        clearTimeout(fileDropTimer);
+        fileDrop = null;
+      } else {
+        ordered.splice(Math.min(Math.max(gap.index, 0), pinCount), 0, gap.slot);
+      }
+    }
     const shown = [...appList.children];
     if (shown.length !== ordered.length || shown.some((el, i) => el !== ordered[i])) {
       appList.replaceChildren(...ordered);
@@ -666,8 +848,11 @@ function render(): void {
 
 // ---- ARC Widgets (Phase 6) -------------------------------------------------
 
+/** Widget slots in order, hidden ones included; never a drop gap. */
 function widgetSlots(): HTMLElement[] {
-  return [...widgetGroup.children].filter((el): el is HTMLElement => el instanceof HTMLElement);
+  return [...widgetGroup.children].filter(
+    (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains("widget"),
+  );
 }
 
 /** A widget shows, hides or resizes: neighbours glide, new ones grow in. */
@@ -675,22 +860,36 @@ function widgetLayout(change: () => void): void {
   const hiddenBefore = new Map(widgetSlots().map((s) => [s, s.hidden]));
   withGlide(change);
   if (!ready) return;
+  // Slots that were hidden or not there before grow in.
   for (const slot of widgetSlots()) {
-    if (hiddenBefore.get(slot) === true && !slot.hidden) enter(slot);
+    if (hiddenBefore.get(slot) !== false && !slot.hidden) enter(slot);
   }
 }
 
 const widgets = new WidgetHost<HTMLElement>(builtinWidgets, {
-  createSlot: (instance) =>
-    h("div", {
+  createSlot: (instance) => {
+    const slot = h("div", {
       class: "widget",
       "data-instance": instance.id,
       "data-widget": instance.widget,
-    }),
+    });
+    bindPanelSlot(slot);
+    slot.addEventListener("pointerdown", (event) => startWidgetDrag(event, slot));
+    return slot;
+  },
+  sizeSlot: (slot, instance) => {
+    slot.dataset["size"] = instance.size;
+  },
   place: (slots) => {
     const shown = widgetSlots();
     if (shown.length === slots.length && shown.every((el, i) => el === slots[i])) return;
-    widgetLayout(() => widgetGroup.replaceChildren(...slots));
+    if (widgetDrag?.active) return; // the order arrives again once the drag ends
+    const gap = studioDrop?.slot;
+    widgetLayout(() => {
+      widgetGroup.replaceChildren(...slots);
+      // A widget dragged from ARC Studio keeps its gap until it lands.
+      if (gap && studioDrop && !studioDrop.landing) placeSlotAmongWidgets(gap, studioDrop.index);
+    });
   },
   markFailed: (slot, instance) => {
     widgetLayout(() => {
@@ -712,13 +911,372 @@ const widgets = new WidgetHost<HTMLElement>(builtinWidgets, {
   },
 });
 
+
+// ---- ARC Panels (Phase 7, ADR-0013) -----------------------------------------
+
+/** Widgets whose manifest lists the Expanded presentation. */
+const expandable = new Set<string>();
+let openPanels = new Set<string>();
+
+function hasPanel(slot: HTMLElement): boolean {
+  return expandable.has(slot.dataset["widget"] ?? "") && !slot.classList.contains("is-failed");
+}
+
+/** Marks a slot as a panel opener once its compact view is mounted. */
+function bindPanelSlot(slot: HTMLElement): void {
+  queueMicrotask(() => {
+    if (!hasPanel(slot)) return;
+    // Music keeps its own buttons inside: the slot is a group, not a button.
+    slot.setAttribute("role", slot.querySelector("button") ? "group" : "button");
+    slot.tabIndex = 0;
+    slot.setAttribute("aria-haspopup", "dialog");
+    slot.setAttribute("aria-expanded", String(openPanels.has(slot.dataset["instance"] ?? "")));
+  });
+}
+
+function togglePanel(slot: HTMLElement): void {
+  const instance = slot.dataset["instance"];
+  if (!instance || !hasPanel(slot)) return;
+  hideTooltip();
+  leavePreview(true);
+  arc
+    .panelToggle({ instance, anchor: rectOf(slot), dockTop: restingRect(dock).y })
+    .catch((e: unknown) => void arc.log("warn", `panel_toggle failed: ${String(e)}`));
+}
+
+widgetGroup.addEventListener("click", (event) => {
+  if (suppressWidgetClick) return;
+  const target = event.target;
+  if (!(target instanceof Element) || target.closest("button")) return;
+  const slot = target.closest<HTMLElement>(".widget");
+  if (slot && widgetGroup.contains(slot)) togglePanel(slot);
+});
+
+widgetGroup.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const slot = event.target;
+  if (!(slot instanceof HTMLElement) || !slot.classList.contains("widget")) return;
+  event.preventDefault();
+  togglePanel(slot);
+});
+
+/** Dock parts that open a panel themselves (they toggle it on click). */
+const PANEL_OPENERS = ".dock-status, .dock-tray, .widget[aria-haspopup]";
+
+// A press anywhere else on the Dock closes unpinned panels: the Dock never
+// takes the focus, so the panel would not notice the click by itself.
+dock.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (openPanels.size === 0) return;
+    if (event.target instanceof Element && event.target.closest(PANEL_OPENERS)) return;
+    arc.panelsDismiss().catch((e: unknown) => void arc.log("debug", `panels_dismiss failed: ${String(e)}`));
+  },
+  { capture: true },
+);
+
+function renderOpenPanels(instances: string[]): void {
+  openPanels = new Set(instances);
+  networkPart.classList.toggle("is-panel-open", openPanels.has("quick_network"));
+  trayButton.classList.toggle("is-panel-open", openPanels.has("tray_overflow"));
+  volumePart.classList.toggle("is-panel-open", openPanels.has("quick_sound"));
+  for (const slot of widgetSlots()) {
+    const isOpen = openPanels.has(slot.dataset["instance"] ?? "");
+    slot.classList.toggle("is-panel-open", isOpen);
+    if (slot.hasAttribute("aria-haspopup")) slot.setAttribute("aria-expanded", String(isOpen));
+  }
+}
+
+// ---- arranging widgets in the Dock (E14): menu, drag, drop from Studio ----
+
+let catalog = new Map<string, WidgetManifest>();
+let widgetInstances: WidgetInstance[] = [];
+
+function applyWidgetInstances(instances: WidgetInstance[]): void {
+  // A widget dropped from ARC Studio takes its gap as it arrives.
+  if (studioDrop?.landing && instances.length > studioDrop.countBefore) {
+    clearTimeout(studioDropTimer);
+    studioDrop = null;
+  }
+  widgetInstances = instances;
+  widgets.setInstances(instances);
+}
+
+const SIZE_CHOICES: Record<WidgetSize, { label: string; hint: string }> = {
+  s: { label: "1×1", hint: "одна ячейка" },
+  m: { label: "2×1", hint: "две ячейки" },
+  l: { label: "3×1", hint: "три ячейки" },
+};
+/** Choices with more options than this are set in ARC Studio. */
+const MENU_CHOICE_MAX = 3;
+const STUDIO_PAGE_KEY = "arc.studio.page";
+
+function openStudioOn(page: string): Promise<void> {
+  // A Studio that opens now starts on this page; an open one is told to switch.
+  localStorage.setItem(STUDIO_PAGE_KEY, page);
+  return arc.openStudio(page);
+}
+
+function widgetMenuEntries(instance: WidgetInstance, manifest: WidgetManifest): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  if (manifest.sizes.length > 1) {
+    entries.push({
+      segments: {
+        label: "Размер",
+        options: manifest.sizes.map((size) => ({
+          ...SIZE_CHOICES[size],
+          checked: instance.size === size,
+          run: () => arc.setWidgetSize(instance.id, size),
+        })),
+      },
+    });
+  }
+  let more = false;
+  for (const spec of manifest.settings) {
+    if (spec.kind.kind !== "choice" || spec.kind.options.length > MENU_CHOICE_MAX) {
+      more = true;
+      continue;
+    }
+    const current = instance.settings[spec.key] ?? spec.default;
+    entries.push({
+      segments: {
+        label: spec.label,
+        options: spec.kind.options.map((option) => ({
+          label: option.label,
+          hint: option.label,
+          checked: current === option.value,
+          run: () => arc.setWidgetSetting(instance.id, spec.key, option.value),
+        })),
+      },
+    });
+  }
+  entries.push("separator");
+  if (more) {
+    entries.push({ label: "Все настройки в ARC Studio…", run: () => openStudioOn("widgets"), restoreFocus: false });
+  }
+  entries.push({ label: "Убрать из Dock", run: () => removeWidget(instance.id), restoreFocus: true });
+  return entries;
+}
+
+/** Removes a widget; it fades out where it stood while neighbours close up. */
+function removeWidget(id: string, from?: HTMLElement): Promise<unknown> {
+  const slot = from ?? widgetSlots().find((s) => s.dataset["instance"] === id);
+  const where: Leaving | null =
+    slot && !slot.hidden && ready
+      ? {
+          button: slot,
+          offset: itemOffset(rectOf(slot), rectOf(dock), alignment),
+          top: slot.offsetTop,
+          width: slot.offsetWidth,
+        }
+      : null;
+  return arc.widgetRemove(id).then(() => {
+    if (where) leaveGhost(where);
+  });
+}
+
+widgetGroup.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  const slot = event.target instanceof Element ? event.target.closest<HTMLElement>(".widget") : null;
+  const instance = widgetInstances.find((i) => i.id === slot?.dataset["instance"]);
+  const manifest = instance ? catalog.get(instance.widget) : undefined;
+  if (!slot || !instance || !manifest) return;
+  openMenu(manifest.name, widgetMenuEntries(instance, manifest), slot);
+});
+
+// Drag a widget along the Dock to move it; drag it up off the Dock to remove it.
+
+interface WidgetDragState {
+  slot: HTMLElement;
+  pointerId: number;
+  startX: number;
+  grab: number;
+  active: boolean;
+  before: string[];
+  removing: boolean;
+}
+
+let widgetDrag: WidgetDragState | null = null;
+let suppressWidgetClick = false;
+
+const widgetOrder = (): string[] => widgetSlots().map((s) => s.dataset["instance"] ?? "");
+
+function startWidgetDrag(event: PointerEvent, slot: HTMLElement): void {
+  if (event.button !== 0 || !menu.hidden || studioDrop) return;
+  // Music's own buttons stay buttons.
+  if (event.target instanceof Element && event.target.closest("button")) return;
+  widgetDrag = {
+    slot,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    grab: event.clientX - slot.getBoundingClientRect().left,
+    active: false,
+    before: widgetOrder(),
+    removing: false,
+  };
+}
+
+function finishWidgetDrag(commit: boolean): void {
+  const state = widgetDrag;
+  widgetDrag = null;
+  if (!state?.active) return;
+  const { slot } = state;
+  slot.classList.remove("is-dragging", "is-removing");
+  const from = slot.style.translate;
+  slot.style.translate = "";
+  if (from && !(commit && state.removing)) glide(slot, from);
+  suppressWidgetClick = true;
+  setTimeout(() => (suppressWidgetClick = false), 0);
+  const id = slot.dataset["instance"] ?? "";
+  if (commit && state.removing) {
+    removeWidget(id, slot).catch(() => {
+      flashFailure(slot);
+      widgets.setInstances(widgetInstances);
+    });
+    return;
+  }
+  const after = widgetOrder();
+  const changed = after.some((key, i) => key !== state.before[i]);
+  if (commit && changed) {
+    arc.widgetMove(id, after.indexOf(id)).catch(() => {
+      flashFailure(slot);
+      widgets.setInstances(widgetInstances);
+    });
+  } else if (changed) {
+    widgets.setInstances(widgetInstances); // back to the saved order
+  }
+}
+
+window.addEventListener("pointermove", (event) => {
+  const state = widgetDrag;
+  if (!state || event.pointerId !== state.pointerId) return;
+  const dragged = state.slot;
+  if (!state.active) {
+    if (Math.abs(event.clientX - state.startX) < DRAG_THRESHOLD_PX) return;
+    state.active = true;
+    magnifier.reset();
+    hideTooltip();
+    leavePreview(true);
+    dragged.setPointerCapture(event.pointerId);
+    dragged.classList.add("is-dragging");
+  }
+  const box = dock.getBoundingClientRect();
+  const inner = { left: box.left + dock.clientLeft, right: box.right - dock.clientLeft };
+  // Above the Dock by more than a cell: let go to remove.
+  state.removing = event.clientY < box.top - cssPx("--arc-dock-cell-size") / 2;
+  dragged.classList.toggle("is-removing", state.removing);
+  const others = widgetSlots().filter((s) => s !== dragged && !s.hidden);
+  const centre = event.clientX - state.grab + dragged.offsetWidth / 2;
+  const before = others.find((s) => centre < inner.left + s.offsetLeft + s.offsetWidth / 2);
+  const last = others.at(-1);
+  if (before && dragged.nextElementSibling !== before) {
+    withGlide(() => before.before(dragged), dragged);
+  } else if (!before && last && last.nextElementSibling !== dragged) {
+    withGlide(() => last.after(dragged), dragged);
+  }
+  const offset = dragOffset(event.clientX, state.grab, inner.left + dragged.offsetLeft, dragged.offsetWidth, inner);
+  dragged.style.translate = `${offset}px 0`;
+});
+window.addEventListener("pointerup", (event) => {
+  if (widgetDrag && event.pointerId === widgetDrag.pointerId) finishWidgetDrag(true);
+});
+window.addEventListener("pointercancel", () => finishWidgetDrag(false));
+window.addEventListener("blur", () => finishWidgetDrag(false));
+
+// Widgets dragged from ARC Studio's gallery: a gap opens where they will land.
+
+interface StudioDrop {
+  widget: string;
+  size: WidgetSize;
+  slot: HTMLElement;
+  /** Among the visible widgets. */
+  index: number;
+  landing: boolean;
+  countBefore: number;
+}
+
+let studioDrop: StudioDrop | null = null;
+let studioDropTimer: ReturnType<typeof setTimeout> | undefined;
+
+const visibleWidgetSlots = (): HTMLElement[] => widgetSlots().filter((s) => !s.hidden);
+
+/** Puts `gap` at `index` among the visible widgets (DOM only). */
+function placeSlotAmongWidgets(gap: HTMLElement, index: number): void {
+  insertAt(gap, visibleWidgetSlots(), index, () => widgetGroup.append(gap));
+}
+
+/** The configuration index for a place among the visible widgets. */
+function configIndex(visibleIndex: number): number {
+  const all = widgetSlots();
+  const at = visibleWidgetSlots()[visibleIndex];
+  return at ? all.indexOf(at) : all.length;
+}
+
+function clearStudioDrop(): void {
+  clearTimeout(studioDropTimer);
+  const state = studioDrop;
+  studioDrop = null;
+  if (state?.slot.isConnected) withGlide(() => state.slot.remove());
+}
+
+function onStudioDrag(drag: WidgetDrag): void {
+  const manifest = catalog.get(drag.widget);
+  if (!ready || !manifest || drag.phase === "cancel") return clearStudioDrop();
+  if (studioDrop?.landing) return;
+  const over =
+    !dock.classList.contains("is-concealed") &&
+    insideRect(dock.getBoundingClientRect(), drag.x, drag.y, cssPx("--arc-dock-drop-margin"));
+  if (!over) return clearStudioDrop();
+  if (studioDrop?.widget !== drag.widget || studioDrop.size !== drag.size) {
+    clearStudioDrop();
+    hideTooltip();
+    leavePreview(true);
+    closeMenu(false);
+    magnifier.reset();
+    studioDrop = {
+      widget: drag.widget,
+      size: drag.size,
+      slot: createDropSlot(cellsOf(drag.size)),
+      index: -1,
+      landing: false,
+      countBefore: 0,
+    };
+  }
+  const state = studioDrop;
+  const visible = visibleWidgetSlots();
+  const index = dropIndex(restingCentres(visible, state.slot), drag.x);
+  if (!state.slot.isConnected || index !== state.index) {
+    state.index = index;
+    placeSlot(state.slot, visible, index, () => widgetGroup.append(state.slot));
+  }
+  if (drag.phase !== "drop") return;
+  state.landing = true;
+  state.countBefore = widgetInstances.length;
+  studioDropTimer = setTimeout(clearStudioDrop, FILE_DROP_SETTLE_MS);
+  arc.widgetAdd(drag.widget, configIndex(index), drag.size).catch((e: unknown) => {
+    if (studioDrop !== state) return;
+    clearTimeout(studioDropTimer);
+    state.slot.classList.add("is-failed");
+    state.slot.dataset["tooltip"] = e instanceof Error ? e.message : String(e);
+    showTooltip(state.slot);
+    studioDropTimer = setTimeout(() => {
+      if (tooltipAnchor === state.slot) hideTooltip();
+      clearStudioDrop();
+    }, FILE_DROP_ERROR_MS);
+  });
+}
+
 async function startWidgets(): Promise<void> {
   // Subscribe first; the snapshot only fills in what events have not.
   await arc.onWidgetData((data) => widgets.onData(data));
-  await arc.onWidgetInstances((instances) => widgets.setInstances(instances));
+  await arc.onWidgetInstances(applyWidgetInstances);
+  await arc.onPanelsOpen(renderOpenPanels);
+  await arc.onWidgetDrag(onStudioDrag);
   const snapshot = await arc.getWidgets();
+  for (const m of snapshot.catalog) if (m.presentations.includes("expanded")) expandable.add(m.id);
+  catalog = new Map(snapshot.catalog.map((m) => [m.id, m]));
   widgets.setCatalog(snapshot.catalog);
-  widgets.setInstances(snapshot.instances);
+  applyWidgetInstances(snapshot.instances);
   widgets.onSnapshotData(snapshot.data);
 }
 
@@ -829,6 +1387,7 @@ appList.addEventListener("pointermove", (event) => {
   if (!drag.active) {
     if (Math.abs(event.clientX - drag.startX) < DRAG_THRESHOLD_PX) return;
     drag.active = true;
+    magnifier.reset();
     hideTooltip();
     dragged.setPointerCapture(event.pointerId);
     dragged.classList.add("is-dragging");
@@ -857,6 +1416,134 @@ appList.addEventListener("pointerup", (event) => {
 });
 appList.addEventListener("pointercancel", () => finishDrag(false));
 window.addEventListener("blur", () => finishDrag(false));
+
+// ---- dropping onto the Dock: a gap opens where the item will land ----------
+
+/** An empty slot `cells` Dock cells wide that marks where a drop lands. */
+function createDropSlot(cells: number): HTMLElement {
+  const el = h("div", { class: "dock-item dock-drop-slot", "aria-hidden": "true" });
+  el.style.setProperty("--cells", String(cells));
+  return el;
+}
+
+/**
+ * Horizontal centres (CSS px in the window) of `items` at their resting
+ * places, as if `slot` were not there, so the gap opening never makes the
+ * landing place flip back and forth.
+ */
+function restingCentres(items: readonly HTMLElement[], slot: HTMLElement | null): number[] {
+  const box = dock.getBoundingClientRect();
+  const left = box.left + dock.clientLeft;
+  const shift = slot?.isConnected ? slot.offsetWidth + cssPx("--arc-dock-gap") : 0;
+  return items.map((el) => {
+    const after =
+      slot?.isConnected === true && (slot.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    return left + el.offsetLeft - (after ? shift : 0) + el.offsetWidth / 2;
+  });
+}
+
+/** Puts `slot` before `items[index]`, after the last item, or via `fallback`. */
+function insertAt(slot: HTMLElement, items: readonly HTMLElement[], index: number, fallback: () => void): void {
+  const before = items[index];
+  const last = items.at(-1);
+  if (before) before.before(slot);
+  else if (last) last.after(slot);
+  else fallback();
+}
+
+/** Like `insertAt`, with neighbours gliding aside and a new gap growing in. */
+function placeSlot(slot: HTMLElement, items: readonly HTMLElement[], index: number, fallback: () => void): void {
+  const fresh = !slot.isConnected;
+  withGlide(() => insertAt(slot, items, index, fallback), slot);
+  if (fresh) enter(slot);
+}
+
+// Files from Explorer: programs and shortcuts are pinned where they are dropped.
+
+interface FileDrop {
+  slot: HTMLElement;
+  index: number;
+  /** Dropped: the gap stays until the new pin takes its place. */
+  landing: boolean;
+  pinsBefore: number;
+}
+
+let fileDrop: FileDrop | null = null;
+let fileDropTimer: ReturnType<typeof setTimeout> | undefined;
+const FILE_DROP_SETTLE_MS = 2500;
+const FILE_DROP_ERROR_MS = 2200;
+
+function placeFileSlot(x: number): void {
+  const state = fileDrop;
+  if (!state || state.landing) return;
+  const pins = pinnedButtons();
+  const index = dropIndex(restingCentres(pins, state.slot), x);
+  if (state.slot.isConnected && index === state.index) return;
+  state.index = index;
+  placeSlot(state.slot, pins, index, () => appList.prepend(state.slot));
+}
+
+function clearFileDrop(): void {
+  clearTimeout(fileDropTimer);
+  const state = fileDrop;
+  fileDrop = null;
+  if (state?.slot.isConnected) withGlide(() => state.slot.remove());
+}
+
+function dropFiles(paths: readonly string[], x: number): void {
+  const state = fileDrop;
+  const pinnable = pinnablePaths(paths);
+  if (!state || pinnable.length === 0) return clearFileDrop();
+  placeFileSlot(x);
+  state.landing = true;
+  state.pinsBefore = pinnedButtons().length;
+  fileDropTimer = setTimeout(clearFileDrop, FILE_DROP_SETTLE_MS);
+  arc
+    .dockPinPaths(pinnable, state.index)
+    .then((config) => {
+      // Everything was pinned already: nothing will take the gap.
+      if (config.dock.pinned.length <= state.pinsBefore && fileDrop === state) clearFileDrop();
+    })
+    .catch((e: unknown) => {
+      if (fileDrop !== state) return;
+      clearTimeout(fileDropTimer);
+      state.slot.classList.add("is-failed");
+      state.slot.dataset["tooltip"] = e instanceof Error ? e.message : String(e);
+      showTooltip(state.slot);
+      fileDropTimer = setTimeout(() => {
+        if (tooltipAnchor === state.slot) hideTooltip();
+        clearFileDrop();
+      }, FILE_DROP_ERROR_MS);
+    });
+}
+
+function onFileDrop(event: DragDropEvent): void {
+  if (!ready) return;
+  const x = (position: { x: number }): number => position.x / window.devicePixelRatio;
+  switch (event.type) {
+    case "enter": {
+      clearFileDrop();
+      // Nothing ARC can pin (documents, folders): no gap opens.
+      if (pinnablePaths(event.paths).length === 0) return;
+      hideTooltip();
+      leavePreview(true);
+      closeMenu(false);
+      magnifier.reset();
+      fileDrop = { slot: createDropSlot(1), index: -1, landing: false, pinsBefore: 0 };
+      placeFileSlot(x(event.position));
+      break;
+    }
+    case "over":
+      placeFileSlot(x(event.position));
+      break;
+    case "drop":
+      dropFiles(event.paths, x(event.position));
+      break;
+    case "leave":
+      if (!fileDrop?.landing) clearFileDrop();
+      break;
+  }
+}
 
 // ---- ARC Tray: system indicators (variant A) -------------------------------
 
@@ -900,7 +1587,39 @@ function renderSystem(next: SystemStatus): void {
   } else {
     batteryPart.hidden = true;
   }
-  statusButton.setAttribute("aria-label", `Быстрые настройки. ${labels.join(". ")}`);
+  statusButton.setAttribute("aria-label", `Сеть и звук. ${labels.join(". ")}`);
+}
+
+/**
+ * The indicator a click on the status button meant: the one under the
+ * pointer, or the nearest; the keyboard opens the network panel.
+ */
+function quickPartAt(event: MouseEvent): HTMLElement {
+  const parts = [networkPart, volumePart, batteryPart].filter((p) => !p.hidden);
+  if (event.detail === 0) return networkPart;
+  let best = networkPart;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const part of parts) {
+    const r = part.getBoundingClientRect();
+    const d = Math.abs(event.clientX - (r.left + r.width / 2));
+    if (d < distance) {
+      distance = d;
+      best = part;
+    }
+  }
+  return best;
+}
+
+/** E17: ARC Quick, ARC's own network and sound panels (ADR-0016). */
+function openQuick(instance: "quick_network" | "quick_sound", part: HTMLElement): void {
+  hideTooltip();
+  leavePreview(true);
+  arc
+    .panelToggle({ instance, anchor: rectOf(part), dockTop: restingRect(dock).y })
+    .catch((e: unknown) => {
+      void arc.log("warn", `quick panel failed: ${String(e)}`);
+      flashFailure(statusButton);
+    });
 }
 
 function openSurface(button: HTMLElement, surface: SystemSurface): void {
@@ -908,11 +1627,89 @@ function openSurface(button: HTMLElement, surface: SystemSurface): void {
   arc.openSystemSurface(surface).catch(() => flashFailure(button));
 }
 
+// ---- ARC Tray, variant B: app icons (E18, ADR-0017) --------------------------
+
+const trayIcons = element<HTMLElement>(".dock-tray-icons");
+const trayButtons = new Map<string, { button: HTMLButtonElement; img: HTMLImageElement; id: string }>();
+/** ARC hosts the notification area: the chevron opens ARC's own overflow. */
+let trayHosting = false;
+
+function trayButtonFor(id: string): { button: HTMLButtonElement; img: HTMLImageElement; id: string } {
+  const img = h("img", { alt: "", draggable: "false" });
+  const button = h("button", { class: "dock-sys dock-tray-icon", type: "button" }, img);
+  const entry = { button, img, id };
+  bindTooltip(button);
+  bindTrayButton(
+    button,
+    () => entry.id,
+    arc.trayClick,
+    () => flashFailure(button),
+    () => hideTooltip(),
+  );
+  return entry;
+}
+
+function renderTray(state: TrayState): void {
+  trayHosting = state.hosting;
+  const docked = state.hosting ? dockedItems(state.items) : [];
+  const hidden = state.hosting ? hiddenItems(state.items).length : 0;
+  const entering: HTMLElement[] = [];
+  withGlide(() => {
+    const seen = new Set<string>();
+    for (const item of docked) {
+      seen.add(item.id);
+      let entry = trayButtons.get(item.id);
+      if (!entry) {
+        entry = trayButtonFor(item.id);
+        trayButtons.set(item.id, entry);
+        entering.push(entry.button);
+      }
+      if (item.icon && entry.img.getAttribute("src") !== item.icon) entry.img.src = item.icon;
+      const label = trayLabel(item);
+      entry.button.setAttribute("aria-label", label);
+      setPartLabel(entry.button, label);
+      // Appending in order also moves an icon whose place changed.
+      if (trayIcons.children[seen.size - 1] !== entry.button) trayIcons.append(entry.button);
+    }
+    for (const [id, entry] of trayButtons) {
+      if (seen.has(id)) continue;
+      trayButtons.delete(id);
+      if (tooltipAnchor === entry.button) hideTooltip();
+      entry.button.remove();
+    }
+    // Hosting: the chevron is only there when something is hidden.
+    trayButton.hidden = state.hosting && hidden === 0;
+    const label = state.hosting ? `Скрытые значки (${hidden})` : "Показать скрытые значки";
+    trayButton.setAttribute("aria-label", label);
+    setPartLabel(trayButton, label);
+  });
+  if (ready) for (const button of entering) enter(button);
+  scheduleLayout();
+}
+
+function openTrayOverflow(): void {
+  hideTooltip();
+  leavePreview(true);
+  arc
+    .panelToggle({ instance: "tray_overflow", anchor: rectOf(trayButton), dockTop: restingRect(dock).y })
+    .catch((e: unknown) => {
+      void arc.log("warn", `tray overflow failed: ${String(e)}`);
+      flashFailure(trayButton);
+    });
+}
+
 function bindSystem(): void {
   bindTooltip(trayButton);
   for (const part of [networkPart, volumePart, batteryPart]) bindTooltip(part);
-  trayButton.addEventListener("click", () => openSurface(trayButton, "tray"));
-  statusButton.addEventListener("click", () => openSurface(statusButton, "quickSettings"));
+  trayButton.addEventListener("click", () => {
+    if (trayHosting) openTrayOverflow();
+    else openSurface(trayButton, "tray");
+  });
+  statusButton.addEventListener("click", (event) => {
+    const part = quickPartAt(event);
+    if (part === batteryPart) openSurface(statusButton, "quickSettings");
+    else openQuick(part === volumePart ? "quick_sound" : "quick_network", part);
+  });
   clock.addEventListener("click", () => openSurface(clock, "notifications"));
   // Middle click toggles mute, the wheel changes the volume (Windows tray behaviour).
   statusButton.addEventListener("auxclick", (event) => {
@@ -946,6 +1743,9 @@ function applyAppearance(config: ArcConfig): void {
   stopFollowingTheme = applyTheme(config.appearance.theme);
   applyReducedMotion(config.appearance.reduceMotion);
   alignment = config.dock.alignment;
+  magnifySettings = config.dock.magnify;
+  // Turned off: settle back now rather than on the next pointer move.
+  if (!magnifySettings.enabled) magnifier.leave();
 }
 
 // ---- reveal (E5: Dock reveal uses the slow duration) ------------------------
@@ -1032,7 +1832,9 @@ async function main(): Promise<void> {
   });
 
   await arc.onSystemStatus(renderSystem);
+  await arc.onTrayState(renderTray);
   await arc.onDockVisibility((visible) => (visible ? reveal() : conceal()));
+  await arc.onFileDrop(onFileDrop);
   await arc.onPreviewHidden(() => {
     previewOpen = false;
   });
@@ -1045,6 +1847,11 @@ async function main(): Promise<void> {
   applyAppearance(config);
   applyDockState(state);
   renderSystem(status);
+  // The tray never holds the Dock back.
+  await arc
+    .trayState()
+    .then(renderTray)
+    .catch((e: unknown) => void arc.log("warn", `tray_state failed: ${String(e)}`));
   await resync();
   // Widgets never hold the Dock back: a failure here leaves the rest working.
   await startWidgets().catch((e: unknown) => void arc.log("error", `ARC Widgets failed to start: ${String(e)}`));

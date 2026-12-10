@@ -143,6 +143,47 @@ pub fn write_shortcut(
     }
 }
 
+/// What a shortcut (`.lnk`) starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShortcutTarget {
+    /// The file the shortcut starts; empty for shell items (Store apps,
+    /// advertised MSI shortcuts) that have no file path.
+    pub path: String,
+    pub arguments: String,
+}
+
+/// Reads the target of the shortcut at `link`. Initializes COM on the
+/// calling thread if needed (apartment-threaded is fine for `ShellLink`).
+pub fn read_shortcut(link: &Path) -> Result<ShortcutTarget, PlatformError> {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, STGM_READ};
+    // SAFETY: COM is initialized (or already was) on this thread; the COM
+    // objects are used through their interfaces only; buffers outlive the
+    // calls that fill them.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| PlatformError::win32("CoCreateInstance(ShellLink)", e))?;
+        let file: IPersistFile = shell_link
+            .cast()
+            .map_err(|e| PlatformError::win32("IPersistFile", e))?;
+        file.Load(&HSTRING::from(link.as_os_str()), STGM_READ)
+            .map_err(|e| PlatformError::win32("IPersistFile::Load", e))?;
+        let mut path = vec![0u16; 1024];
+        // A shortcut to a shell item has no path: that is not an error.
+        let _ = shell_link.GetPath(&mut path, std::ptr::null_mut(), 0);
+        let mut arguments = vec![0u16; 1024];
+        let _ = shell_link.GetArguments(&mut arguments);
+        let text = |buf: &[u16]| {
+            let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            String::from_utf16_lossy(&buf[..end])
+        };
+        Ok(ShortcutTarget {
+            path: text(&path),
+            arguments: text(&arguments),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

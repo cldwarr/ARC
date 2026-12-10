@@ -98,6 +98,7 @@ fn toggle_safe_mode(app: &AppHandle) {
     let configured = app.state::<AppState>().config().taskbar.replacement_level;
     let guard = app.state::<Arc<Guard>>();
     guard.set_safe_mode(!guard.safe_mode(), configured);
+    crate::tray_icons::sync(app);
     guard::emit_status(app);
 }
 

@@ -242,6 +242,11 @@ impl Drop for ProcessHandle {
     }
 }
 
+/// The executable of process `pid`, if it can be read.
+pub fn process_path(pid: u32) -> Option<String> {
+    open_process(pid).and_then(|p| process_image(&p))
+}
+
 fn open_process(pid: u32) -> Option<ProcessHandle> {
     // SAFETY: limited query access only; failure (protected processes) is fine.
     unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }

@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "ARC Tray overflow panel (ADR-0017): read the notification-area icons ARC hosts and pass the user's clicks on to their apps. Each command also checks that the caller is the overflow panel.",
+  "windows": [
+    "panel-tray_overflow"
+  ],
+  "permissions": [
+    "allow-tray-state",
+    "allow-tray-click"
+  ]
+}

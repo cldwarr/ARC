@@ -59,15 +59,56 @@ pub enum WidgetPresentation {
     Expanded,
 }
 
-/// Width class of a compact widget (height is the Dock cell).
+/// Width of a compact widget in Dock cells (height is one cell):
+/// 1×1, 2×1 or 3×1, chosen in the widget's menu in ARC Dock or in ARC Studio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum WidgetSize {
-    /// One Dock cell or a little more.
+    /// One Dock cell (1×1).
     S,
-    /// About three Dock cells.
+    /// Two Dock cells (2×1).
     M,
+    /// Three Dock cells (3×1).
+    L,
+}
+
+impl WidgetSize {
+    /// How many Dock cells the widget is wide.
+    pub fn cells(self) -> u8 {
+        match self {
+            Self::S => 1,
+            Self::M => 2,
+            Self::L => 3,
+        }
+    }
+}
+
+/// ARC Studio drags a widget from its gallery over ARC Dock. ARC Core reads
+/// the cursor and sends every Dock where it is in that Dock window (CSS
+/// pixels from its top-left corner, any monitor and DPI); the Dock under the
+/// pointer shows where the widget would go.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WidgetDrag {
+    /// The widget type being dragged ([`WidgetManifest::id`]).
+    pub widget: String,
+    /// The size chosen in the gallery; the widget lands at it.
+    pub size: WidgetSize,
+    pub phase: WidgetDragPhase,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum WidgetDragPhase {
+    Move,
+    /// The button was released: the Dock under the pointer adds the widget.
+    Drop,
+    Cancel,
 }
 
 /// Rust data providers available to widgets.

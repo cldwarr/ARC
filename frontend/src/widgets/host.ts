@@ -16,6 +16,8 @@ import { type CompactView, type WidgetContext, type WidgetDefinition, isValidDat
 export interface HostEnv<E> {
   /** Creates the element a compact view mounts into (not yet placed). */
   createSlot(instance: WidgetInstance): E;
+  /** Sizes the slot for the instance (its width in Dock cells). */
+  sizeSlot?(slot: E, instance: WidgetInstance): void;
   /** Puts the slots in this order and removes all others. */
   place(slots: readonly E[]): void;
   /** Shows that the widget failed (the view is gone). */
@@ -90,7 +92,12 @@ export class WidgetHost<E> {
           m = fresh;
           this.mounted.set(instance.id, m);
         } else {
-          this.guard(m, "configure", () => m?.view?.configure?.(instance));
+          const current = m;
+          // One layout pass: the slot and the view change size together.
+          this.env.layout(() => {
+            this.env.sizeSlot?.(current.slot, instance);
+            this.guard(current, "configure", () => current.view?.configure?.(instance));
+          });
         }
       }
       order.push(m.slot);
@@ -136,6 +143,7 @@ export class WidgetHost<E> {
       return null;
     }
     const slot = this.env.createSlot(instance);
+    this.env.sizeSlot?.(slot, instance);
     const m: Mounted<E> = { instance, slot, view: null, failed: false };
     const ctx: WidgetContext = {
       instance,

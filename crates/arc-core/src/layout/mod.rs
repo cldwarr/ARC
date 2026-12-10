@@ -6,6 +6,8 @@
 
 mod dock;
 mod geometry;
+mod panel;
 
 pub use dock::{DockPlacement, LayoutError, RoundedRect, place_dock, validate_layout};
 pub use geometry::{MonitorGeometry, RectPx};
+pub use panel::{PanelPlacement, place_panel};

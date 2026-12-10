@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "studio",
-  "description": "ARC Studio window: diagnostics and settings, including ARC Guard (Windows taskbar level, Safe Mode), Dock monitors, autostart and ARC Widgets.",
+  "description": "ARC Studio window (frameless: its own drag area and window buttons): settings and diagnostics, including ARC Guard (Windows taskbar level, Safe Mode), Dock monitors, autostart and ARC Widgets.",
   "windows": ["studio"],
   "permissions": [
     "core:default",
@@ -17,11 +17,25 @@
     "allow-restore-windows-taskbar",
     "allow-set-dock-displays",
     "allow-set-dock-reserve-space",
+    "allow-set-dock-magnify",
+    "allow-tray-state",
+    "allow-set-tray-config",
+    "allow-set-onboarded",
     "allow-get-autostart",
     "allow-set-autostart",
     "allow-get-widgets",
     "allow-set-widget-enabled",
     "allow-set-widget-size",
-    "allow-set-widget-setting"
+    "allow-set-widget-setting",
+    "allow-widget-add",
+    "allow-widget-move",
+    "allow-widget-remove",
+    "allow-widget-drag",
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close"
   ]
 }

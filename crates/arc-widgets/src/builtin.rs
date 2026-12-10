@@ -20,8 +20,8 @@ fn manifest(id: &str, name: &str, description: &str, icon: &str) -> WidgetManife
         description: description.into(),
         publisher: PUBLISHER.into(),
         icon: icon.into(),
-        presentations: vec![WidgetPresentation::Compact],
-        sizes: vec![WidgetSize::S, WidgetSize::M],
+        presentations: vec![WidgetPresentation::Compact, WidgetPresentation::Expanded],
+        sizes: vec![WidgetSize::S, WidgetSize::M, WidgetSize::L],
         default_size: WidgetSize::S,
         permissions: Vec::new(),
         provider: None,
@@ -30,6 +30,27 @@ fn manifest(id: &str, name: &str, description: &str, icon: &str) -> WidgetManife
         },
         settings: Vec::new(),
         state_max_bytes: 0,
+    }
+}
+
+/// A choice setting from (value, label) pairs; the first is the default.
+fn choice(key: &str, label: &str, options: &[(&str, &str)]) -> WidgetSettingSpec {
+    WidgetSettingSpec {
+        key: key.into(),
+        label: label.into(),
+        kind: WidgetSettingKind::Choice {
+            options: options
+                .iter()
+                .map(|(value, label)| WidgetSettingOption {
+                    value: (*value).into(),
+                    label: (*label).into(),
+                })
+                .collect(),
+        },
+        default: options
+            .first()
+            .map(|(v, _)| (*v).into())
+            .unwrap_or_default(),
     }
 }
 
@@ -78,6 +99,11 @@ pub fn clock() -> WidgetManifest {
             kind: WidgetSettingKind::Text { max_len: 24 },
             default: String::new(),
         },
+        choice(
+            "face",
+            "Циферблат",
+            &[("analog", "Стрелки"), ("digital", "Цифры")],
+        ),
     ];
     m
 }
@@ -94,11 +120,17 @@ pub fn system_monitor() -> WidgetManifest {
     m.default_size = WidgetSize::M;
     m.permissions = vec!["system.metrics".into()];
     m.provider = Some(WidgetProviderId::SystemMetrics);
+    m.settings = vec![choice(
+        "style",
+        "Вид",
+        &[("rings", "Кольца"), ("bars", "Полосы")],
+    )];
     m
 }
 
 /// What is playing, with play/pause and track buttons. Event-driven
-/// (Windows media sessions); hidden while nothing plays.
+/// (Windows media sessions); while nothing plays it shows a quiet tile or
+/// hides, as the user chose.
 pub fn media() -> WidgetManifest {
     let mut m = manifest(
         "arc.media",
@@ -110,6 +142,11 @@ pub fn media() -> WidgetManifest {
     m.permissions = vec!["media.read".into(), "media.control".into()];
     m.provider = Some(WidgetProviderId::Media);
     m.update.when_hidden = WhenHidden::Continue;
+    m.settings = vec![choice(
+        "whenIdle",
+        "Когда ничего не играет",
+        &[("show", "Показывать"), ("hide", "Скрывать")],
+    )];
     m
 }
 

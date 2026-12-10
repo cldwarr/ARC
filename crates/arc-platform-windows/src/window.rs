@@ -16,10 +16,12 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, SPI_SETWORKAREA, SW_HIDE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCDESTROY, WM_SETTINGCHANGE,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, SPI_SETWORKAREA, SW_HIDE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCACTIVATE,
+    WM_NCDESTROY, WM_NCPAINT, WM_SETTINGCHANGE, WS_BORDER, WS_CAPTION, WS_DLGFRAME,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
+    WS_SYSMENU, WS_THICKFRAME,
 };
 
 use crate::{PlatformError, RawHwnd};
@@ -30,18 +32,45 @@ fn hwnd(raw: RawHwnd) -> HWND {
 
 /// Makes a window behave like a taskbar surface (ADR-0008):
 /// - `WS_EX_NOACTIVATE`: clicking it does not take focus from the user's app;
-/// - `WS_EX_TOOLWINDOW`: not shown in Alt+Tab or the Windows taskbar.
+/// - `WS_EX_TOOLWINDOW`: not shown in Alt+Tab or the Windows taskbar;
+/// - frameless like [`make_tool_window`]: the Dock still takes the focus
+///   while one of its menus is open, and without this Windows paints a light
+///   title bar over it for a frame on every activation change.
+///
+/// Must run on the window's own thread (the subclass is installed there).
 pub fn make_non_activating_tool_window(raw: RawHwnd) -> Result<(), PlatformError> {
+    // Tauri sets WS_EX_APPWINDOW on undecorated windows; it would make the
+    // Dock count as a taskbar window (spike S3).
+    set_frameless_styles(
+        raw,
+        (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize,
+        WS_EX_APPWINDOW.0 as isize,
+    )?;
+    install_frameless_subclass(raw)
+}
+
+/// Turns the window into a plain popup (no frame styles) and adjusts its
+/// extended styles, then applies the change.
+fn set_frameless_styles(
+    raw: RawHwnd,
+    ex_add: isize,
+    ex_remove: isize,
+) -> Result<(), PlatformError> {
     let h = hwnd(raw);
-    // SAFETY: `h` is a live top-level window of this process, called on its
-    // owning thread. Reading and writing GWL_EXSTYLE has no pointer arguments.
+    // SAFETY: `h` is a live top-level window of this process; reading and
+    // writing window styles has no pointer arguments.
     unsafe {
+        let frame = (WS_CAPTION.0
+            | WS_BORDER.0
+            | WS_DLGFRAME.0
+            | WS_THICKFRAME.0
+            | WS_SYSMENU.0
+            | WS_MINIMIZEBOX.0
+            | WS_MAXIMIZEBOX.0) as isize;
+        let base = GetWindowLongPtrW(h, GWL_STYLE);
+        SetWindowLongPtrW(h, GWL_STYLE, (base & !frame) | WS_POPUP.0 as isize);
         let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        // Tauri sets WS_EX_APPWINDOW on undecorated windows; it would make the
-        // Dock count as a taskbar window (spike S3).
-        let wanted = (style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize)
-            & !(WS_EX_APPWINDOW.0 as isize);
-        SetWindowLongPtrW(h, GWL_EXSTYLE, wanted);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, (style | ex_add) & !ex_remove);
         // Style changes take effect only after a frame change.
         SetWindowPos(
             h,
@@ -54,6 +83,68 @@ pub fn make_non_activating_tool_window(raw: RawHwnd) -> Result<(), PlatformError
         )
         .map_err(|e| PlatformError::win32("SetWindowPos", e))
     }
+}
+
+/// Switches off non-client painting: even without frame styles, the default
+/// handling of activation paints a light title bar with the window text for a
+/// frame, before the WebView draws.
+fn install_frameless_subclass(raw: RawHwnd) -> Result<(), PlatformError> {
+    // SAFETY: `raw` is a live window of this process and this runs on its
+    // thread; the subclass carries no data.
+    if unsafe { SetWindowSubclass(hwnd(raw), Some(frameless_subclass_proc), FRAMELESS_ID, 0) }
+        .as_bool()
+    {
+        Ok(())
+    } else {
+        Err(PlatformError::win32(
+            "SetWindowSubclass",
+            "returned FALSE (must run on the window's thread)",
+        ))
+    }
+}
+
+/// Keeps a window out of Alt+Tab and the Windows taskbar while it can still
+/// take focus (ARC Panels need the keyboard: Esc, Tab, text input).
+///
+/// The window also becomes a plain popup without any frame styles. Tauri's
+/// undecorated windows keep `WS_CAPTION` and only hide it; when such a window
+/// is activated, Windows paints the (tool-window) title bar with its close
+/// button over the content for a moment, or for good while it stays active.
+pub fn make_tool_window(raw: RawHwnd) -> Result<(), PlatformError> {
+    set_frameless_styles(
+        raw,
+        WS_EX_TOOLWINDOW.0 as isize,
+        (WS_EX_APPWINDOW.0 | WS_EX_NOACTIVATE.0) as isize,
+    )?;
+    install_frameless_subclass(raw)
+}
+
+const FRAMELESS_ID: usize = 0x4152_4346; // "ARCF"
+
+unsafe extern "system" fn frameless_subclass_proc(
+    h: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _data: usize,
+) -> LRESULT {
+    match msg {
+        // lParam -1: update the active state without repainting the frame.
+        // SAFETY: forwarding to the next procedure with a documented value.
+        WM_NCACTIVATE => return unsafe { DefSubclassProc(h, msg, wparam, LPARAM(-1)) },
+        // The window has no frame to paint.
+        WM_NCPAINT => return LRESULT(0),
+        WM_NCDESTROY => {
+            // SAFETY: last message for this window; no data to reclaim.
+            unsafe {
+                let _ = RemoveWindowSubclass(h, Some(frameless_subclass_proc), id);
+            }
+        }
+        _ => {}
+    }
+    // SAFETY: forwarding the unchanged message to the next procedure.
+    unsafe { DefSubclassProc(h, msg, wparam, lparam) }
 }
 
 /// Moves, resizes and keeps the window topmost without activating it.

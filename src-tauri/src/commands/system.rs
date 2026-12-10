@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use arc_contracts::{
-    ArcConfig, DockDisplays, ErrorCode, GuardStatus, IpcError, ReplacementLevel, SystemStatus,
-    SystemSurface,
+    ArcConfig, DockDisplays, DockMagnify, ErrorCode, GuardStatus, IpcError, ReplacementLevel,
+    SystemStatus, SystemSurface,
 };
 use arc_platform_windows::input::{self, WindowsSurface};
 use arc_platform_windows::startup;
@@ -115,6 +115,39 @@ pub fn set_dock_reserve_space(
         .map_err(persistence_error)?;
     tracing::info!(enabled, "ARC Dock space reservation changed");
     dock::sync(&app);
+    broadcast_config(&app, &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn set_dock_magnify(
+    magnify: DockMagnify,
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ArcConfig, IpcError> {
+    require_studio(&window)?;
+    let updated = state
+        .update_config(|c| c.dock.magnify = magnify)
+        .map_err(persistence_error)?;
+    tracing::info!(?magnify, "ARC Dock magnification changed");
+    broadcast_config(&app, &updated);
+    Ok(updated)
+}
+
+/// The first-run guide was finished or skipped; `false` shows it again.
+#[tauri::command]
+pub fn set_onboarded(
+    done: bool,
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ArcConfig, IpcError> {
+    require_studio(&window)?;
+    let updated = state
+        .update_config(|c| c.onboarded = done)
+        .map_err(persistence_error)?;
+    tracing::info!(done, "ARC Studio guide state changed");
     broadcast_config(&app, &updated);
     Ok(updated)
 }

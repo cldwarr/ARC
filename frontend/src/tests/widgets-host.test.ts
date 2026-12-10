@@ -8,6 +8,7 @@ import { type CompactView, type WidgetDefinition, isValidData } from "../widgets
 interface FakeSlot {
   id: string;
   failed: boolean;
+  size?: string;
 }
 
 function manifest(id: string, provider?: WidgetManifest["provider"]): WidgetManifest {
@@ -55,6 +56,9 @@ function setup(definitions: WidgetDefinition<FakeSlot>[]) {
   const logs: string[] = [];
   const env: HostEnv<FakeSlot> = {
     createSlot: (i) => ({ id: i.id, failed: false }),
+    sizeSlot: (slot, i) => {
+      slot.size = i.size;
+    },
     place: (slots) => placed.push([...slots]),
     markFailed: (slot) => {
       slot.failed = true;
@@ -84,6 +88,21 @@ function recorder(id: string, seen: number[], destroyed: string[] = []): WidgetD
 }
 
 describe("WidgetHost", () => {
+  it("sizes the slot on mount and when the size changes, in one layout pass", () => {
+    const sizes: string[] = [];
+    const sized: WidgetDefinition<FakeSlot> = {
+      id: "t.plain",
+      mountCompact: (slot) => ({ configure: (i) => sizes.push(`${slot.size ?? "?"}/${i.size}`) }),
+    };
+    const { host, placed } = setup([sized]);
+    host.setInstances([instance("p", "t.plain", "s")]);
+    expect(placed.at(-1)?.[0]?.size).toBe("s");
+    host.setInstances([instance("p", "t.plain", "m")]);
+    // The view is told after its slot already has the new size.
+    expect(sizes).toEqual(["m/m"]);
+    expect(placed.at(-1)?.[0]?.size).toBe("m");
+  });
+
   it("mounts in order, replays the latest data, and unmounts removed widgets", () => {
     const seen: number[] = [];
     const destroyed: string[] = [];

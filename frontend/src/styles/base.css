@@ -54,3 +54,10 @@ button {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* E16: a change of theme cross-fades the whole window. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--arc-dur-slow);
+  animation-timing-function: var(--arc-ease-standard);
+}

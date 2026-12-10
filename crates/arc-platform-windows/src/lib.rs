@@ -9,6 +9,8 @@
 #[cfg(windows)]
 pub mod appbar;
 #[cfg(windows)]
+pub mod audio_mixer;
+#[cfg(windows)]
 pub mod display;
 #[cfg(windows)]
 pub mod input;
@@ -19,9 +21,13 @@ pub mod media;
 #[cfg(windows)]
 pub mod metrics;
 #[cfg(windows)]
+pub mod mouse_watch;
+#[cfg(windows)]
 pub mod native_taskbar;
 #[cfg(windows)]
 pub mod os_version;
+#[cfg(windows)]
+pub mod radios;
 #[cfg(windows)]
 pub mod shell;
 #[cfg(windows)]
@@ -35,7 +41,11 @@ pub mod taskbar;
 #[cfg(windows)]
 pub mod thumbnail;
 #[cfg(windows)]
+pub mod tray_host;
+#[cfg(windows)]
 pub mod tray_overflow;
+#[cfg(windows)]
+pub mod wifi;
 #[cfg(windows)]
 pub mod window;
 #[cfg(windows)]

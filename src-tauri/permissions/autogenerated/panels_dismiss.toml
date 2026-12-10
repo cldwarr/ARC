@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-panels-dismiss"
+description = "Enables the panels_dismiss command without any pre-configured scope."
+commands.allow = ["panels_dismiss"]
+
+[[permission]]
+identifier = "deny-panels-dismiss"
+description = "Denies the panels_dismiss command without any pre-configured scope."
+commands.deny = ["panels_dismiss"]

@@ -1,12 +1,17 @@
 /**
- * ARC System Monitor widget: CPU and memory load (and GPU in the tooltip).
+ * ARC System Monitor widget: CPU, memory and GPU load.
  * Data: the `systemMetrics` provider (polling, paused while the Dock is hidden).
+ *
+ * Sizes (E14): 1×1 the CPU, 2×1 adds memory, 3×1 adds the GPU (a dash
+ * where Windows reports none). Look: rings or bars (setting).
  */
 import type { WidgetData } from "@contracts/WidgetData";
 import type { WidgetInstance } from "@contracts/WidgetInstance";
 import { h } from "../../components/dom";
 import type { CompactView, WidgetContext, WidgetDefinition } from "../sdk";
-import { metricsLabel, percent } from "./format";
+import { mountSystemMonitorExpanded } from "./expanded";
+import { cellsOf, metricsLabel, percent } from "./format";
+import { type Gauge, gauge } from "./visuals";
 
 interface Meter {
   row: HTMLElement;
@@ -33,20 +38,39 @@ function setMeter(m: Meter, value: number | undefined): void {
   m.row.dataset["high"] = String(value !== undefined && value >= 90);
 }
 
+const NAMES = ["ЦП", "ОЗУ", "ГП"] as const;
+
 export const systemMonitorWidget: WidgetDefinition = {
   id: "arc.system-monitor",
+  mountExpanded: (root) => mountSystemMonitorExpanded(root),
   mountCompact(root: HTMLElement, ctx: WidgetContext): CompactView {
-    const cpu = meter("ЦП");
-    const memory = meter("ОЗУ");
-    const box = h("div", { class: "widget-lines widget-meters", role: "img" }, cpu.row, memory.row);
+    const gauges: Gauge[] = NAMES.map((n) => gauge(n));
+    const meters: Meter[] = NAMES.map((n) => meter(n));
+    const rings = h("div", { class: "widget-gauges" }, ...gauges.map((g) => g.el));
+    const bars = h("div", { class: "widget-lines widget-meters" }, ...meters.map((m) => m.row));
+    const box = h("div", { class: "widget-tile widget-monitor", role: "img" }, rings, bars);
     root.append(box);
     ctx.tooltip(box);
 
-    const applySize = (instance: WidgetInstance): void => {
-      memory.row.hidden = instance.size === "s";
+    const apply = (instance: WidgetInstance): void => {
+      const shown = cellsOf(instance.size);
+      const style = instance.settings["style"] === "bars" ? "bars" : "rings";
       box.dataset["size"] = instance.size;
+      box.dataset["style"] = style;
+      rings.hidden = style !== "rings";
+      bars.hidden = style !== "bars";
+      gauges.forEach((g, i) => (g.el.hidden = i >= shown));
+      meters.forEach((m, i) => (m.row.hidden = i >= shown));
     };
-    applySize(ctx.instance);
+    apply(ctx.instance);
+
+    const set = (values: ReadonlyArray<number | undefined>): void => {
+      values.forEach((v, i) => {
+        gauges[i]?.set(v);
+        const m = meters[i];
+        if (m) setMeter(m, v);
+      });
+    };
 
     const describe = (text: string): void => {
       box.dataset["tooltip"] = text;
@@ -61,20 +85,18 @@ export const systemMonitorWidget: WidgetDefinition = {
         box.dataset["state"] = health.state;
         const p = data.payload;
         if (p?.kind === "systemMetrics") {
-          setMeter(cpu, p.cpuPercent);
-          setMeter(memory, p.memoryPercent);
+          set([p.cpuPercent, p.memoryPercent, p.gpuPercent]);
           describe(metricsLabel(p));
         }
         if (health.state === "failed") {
-          setMeter(cpu, undefined);
-          setMeter(memory, undefined);
+          set([undefined, undefined, undefined]);
           describe("Монитор системы недоступен");
         } else if (health.state === "restarting") {
           describe("Монитор системы перезапускается…");
         }
       },
       configure(instance: WidgetInstance) {
-        ctx.layout(() => applySize(instance));
+        ctx.layout(() => apply(instance));
       },
     };
   },

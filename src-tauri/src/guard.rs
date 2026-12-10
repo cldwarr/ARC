@@ -260,6 +260,8 @@ pub fn sync(app: &AppHandle) {
     if configured != ReplacementLevel::Coexist {
         ensure_shortcut(app, &guard);
     }
+    // Safe Mode also stops ARC Tray hosting the notification area.
+    crate::tray_icons::sync(app);
     emit_status(app);
 }
 

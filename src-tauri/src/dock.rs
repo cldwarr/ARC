@@ -7,8 +7,8 @@
 //! full-screen apps (and then hides) and, when the user asks, reserves its
 //! strip of the screen. Display changes reposition the Docks — no polling.
 
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
@@ -22,7 +22,7 @@ use arc_platform_windows::shell::{self, ShellTarget};
 use arc_platform_windows::window::{self, Backdrop, RegionShape, WindowNotice};
 use arc_platform_windows::{PxRect, RawHwnd, appbar, taskbar as win};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::state::AppState;
 
@@ -60,6 +60,9 @@ struct DockWindow {
     /// Hidden while a shell surface (Start, Search, notification centre)
     /// overlaps it.
     shell_hidden: bool,
+    /// The Dock body on screen (the window also holds transparent room for
+    /// overlays and the hover lift, which shell surfaces may overlap freely).
+    body: Option<PxRect>,
 }
 
 /// Native-side Dock state. Not persisted.
@@ -72,6 +75,8 @@ pub struct DockRuntime {
     focus_return: Option<RawHwnd>,
     /// A Dock menu holds the keyboard focus.
     menu_focus: bool,
+    /// Dock windows being built on a worker thread right now.
+    pending: HashSet<String>,
 }
 
 impl DockRuntime {
@@ -93,12 +98,10 @@ pub fn icon_version(target: &LaunchTarget) -> String {
     format!("{:x}", hasher.finish())
 }
 
-fn native_theme(theme: ThemePreference) -> Option<Theme> {
-    match theme {
-        ThemePreference::System => None,
-        ThemePreference::Light => Some(Theme::Light),
-        ThemePreference::Dark => Some(Theme::Dark),
-    }
+pub fn native_theme(theme: ThemePreference) -> Option<Theme> {
+    theme
+        .is_dark()
+        .map(|dark| if dark { Theme::Dark } else { Theme::Light })
 }
 
 /// Labels of the Dock windows that exist right now.
@@ -158,11 +161,59 @@ pub fn sync(app: &AppHandle) {
     for label in stale {
         destroy(app, &label);
     }
-    for (label, monitor) in &wanted {
-        if app.get_webview_window(label).is_none() {
-            if let Err(err) = create(app, label, monitor) {
-                tracing::error!(error = %err, label, "failed to create ARC Dock");
-            }
+
+    // Building a WebView on the main thread while the event loop runs
+    // deadlocks on Windows (wry#583): turning the Dock back on from ARC
+    // Studio or the tray, or plugging in a monitor, froze its creation. The
+    // window is built on a worker; its native setup runs on the main thread.
+    let missing: Vec<(String, MonitorInfo)> = {
+        let state = app.state::<AppState>();
+        let mut dock = state.dock();
+        let missing: Vec<_> = wanted
+            .iter()
+            .filter(|(label, _)| {
+                !dock.windows.contains_key(*label)
+                    && !dock.pending.contains(*label)
+                    && app.get_webview_window(label).is_none()
+            })
+            .map(|(label, monitor)| (label.clone(), monitor.clone()))
+            .collect();
+        dock.pending
+            .extend(missing.iter().map(|(label, _)| label.clone()));
+        missing
+    };
+    if !missing.is_empty() {
+        let worker = app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("arc-dock-create".into())
+            .spawn(move || {
+                for (label, monitor) in missing {
+                    let built = build_window(&worker, &label);
+                    let app = worker.clone();
+                    let dispatched = worker.run_on_main_thread(move || {
+                        app.state::<AppState>().dock().pending.remove(&label);
+                        match built {
+                            Ok(window) => {
+                                if let Err(err) = setup_window(&app, &label, &monitor, &window) {
+                                    tracing::error!(error = %err, label, "failed to set up ARC Dock");
+                                    let _ = window.destroy();
+                                }
+                            }
+                            Err(err) => {
+                                tracing::error!(error = %err, label, "failed to create ARC Dock");
+                            }
+                        }
+                        // The configuration may have changed meanwhile.
+                        sync(&app);
+                    });
+                    if let Err(err) = dispatched {
+                        tracing::error!(error = %err, "ARC Dock setup not dispatched");
+                    }
+                }
+            });
+        if let Err(err) = spawned {
+            tracing::error!(error = %err, "could not start creating ARC Dock");
+            app.state::<AppState>().dock().pending.clear();
         }
     }
     reposition_all(app);
@@ -182,7 +233,8 @@ fn destroy(app: &AppHandle, label: &str) {
     }
 }
 
-fn create(app: &AppHandle, label: &str, monitor: &MonitorInfo) -> anyhow::Result<()> {
+/// Builds a Dock WebView. Never on the main thread (see [`sync`]).
+fn build_window(app: &AppHandle, label: &str) -> anyhow::Result<WebviewWindow> {
     let theme = app.state::<AppState>().config().appearance.theme;
     let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("dock.html".into()))
         .title("ARC Dock")
@@ -198,7 +250,17 @@ fn create(app: &AppHandle, label: &str, monitor: &MonitorInfo) -> anyhow::Result
         .inner_size(400.0, 120.0)
         .additional_browser_args(crate::webview::browser_args())
         .build()?;
+    Ok(window)
+}
 
+/// Native setup of a new Dock window. Main thread: the window subclass can
+/// only be installed on the window's own thread.
+fn setup_window(
+    app: &AppHandle,
+    label: &str,
+    monitor: &MonitorInfo,
+    window: &WebviewWindow,
+) -> anyhow::Result<()> {
     let raw = RawHwnd(window.hwnd()?.0 as isize);
     window::make_non_activating_tool_window(raw)?;
     // Spike S1 (Phase 3): the DWM system backdrop ignores the window region
@@ -256,6 +318,7 @@ fn create(app: &AppHandle, label: &str, monitor: &MonitorInfo) -> anyhow::Result
             reserved: None,
             fullscreen_hidden: false,
             shell_hidden: false,
+            body: None,
         },
     );
     Ok(())
@@ -360,6 +423,13 @@ pub fn apply_layout(app: &AppHandle, label: &str, layout: DockLayout) -> anyhow:
             tracing::debug!(error = %err, label, "dock visibility not delivered");
         }
     }
+    let d = placement.dock;
+    entry.body = Some(PxRect {
+        left: d.x,
+        top: d.y,
+        right: d.x + d.width,
+        bottom: d.y + d.height,
+    });
     entry.layout = Some(layout);
     Ok(())
 }
@@ -408,6 +478,7 @@ fn on_fullscreen(app: &AppHandle, open: bool) {
     drop(dock);
     if open {
         crate::preview::hide(app);
+        crate::panels::close_unpinned(app);
     }
     reposition_all(app);
     crate::widgets::follow_docks(app);
@@ -426,8 +497,10 @@ pub fn on_shell_surface(app: &AppHandle, surface: Option<PxRect>) {
     let mut dock = state.dock();
     let mut reveal = false;
     for (label, entry) in &mut dock.windows {
+        // Only the Dock body counts: the transparent room above it is
+        // click-through and a flyout over it hides nothing of the Dock.
         let covered = surface
-            .zip(win::rect(entry.hwnd))
+            .zip(entry.body.or_else(|| win::rect(entry.hwnd)))
             .is_some_and(|(s, d)| overlaps(s, d));
         if covered && !entry.shell_hidden {
             tracing::debug!(label, "shell surface over ARC Dock; hiding");
@@ -444,6 +517,7 @@ pub fn on_shell_surface(app: &AppHandle, surface: Option<PxRect>) {
     drop(dock);
     if surface.is_some() {
         crate::preview::hide(app);
+        crate::panels::close_unpinned(app);
     }
     if reveal {
         reposition_all(app);
@@ -535,6 +609,11 @@ pub fn take_focus(app: &AppHandle, label: &str) -> anyhow::Result<()> {
         return Err(err.into());
     }
     Ok(())
+}
+
+/// Whether `h` is one of the Dock windows.
+pub fn owns(app: &AppHandle, h: RawHwnd) -> bool {
+    app.state::<AppState>().dock().hwnds().any(|d| d == h)
 }
 
 /// The Dock window's screen rectangle and its monitor (window previews are

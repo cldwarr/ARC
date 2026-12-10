@@ -184,7 +184,7 @@ fn bgra_premultiplied_to_rgba(pixels: &mut [u8]) {
     }
 }
 
-fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, PlatformError> {
+pub(crate) fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, PlatformError> {
     let mut out = Vec::with_capacity(rgba.len() / 2);
     let mut encoder = png::Encoder::new(&mut out, width, height);
     encoder.set_color(png::ColorType::Rgba);

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-quick-sound"
+description = "Enables the quick_sound command without any pre-configured scope."
+commands.allow = ["quick_sound"]
+
+[[permission]]
+identifier = "deny-quick-sound"
+description = "Denies the quick_sound command without any pre-configured scope."
+commands.deny = ["quick_sound"]

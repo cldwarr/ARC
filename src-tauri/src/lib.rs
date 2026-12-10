@@ -8,13 +8,16 @@ mod dock;
 mod guard;
 mod icons;
 mod logging;
+mod panels;
 mod paths;
 mod preview;
+mod quick;
 mod state;
 mod studio;
 mod system;
 mod taskbar;
 mod tray;
+mod tray_icons;
 mod webview;
 mod widgets;
 
@@ -126,6 +129,27 @@ pub fn run() {
             commands::taskbar_launch,
             commands::taskbar_close,
             commands::taskbar_end_task,
+            commands::panels::panel_toggle,
+            commands::panels::panel_set_size,
+            commands::panels::panel_set_pinned,
+            commands::panels::panel_close,
+            commands::panels::panels_dismiss,
+            commands::panels::panel_hidden,
+            commands::quick::quick_sound,
+            commands::quick::quick_set_volume,
+            commands::quick::quick_set_muted,
+            commands::quick::quick_set_output,
+            commands::quick::quick_set_app_volume,
+            commands::quick::quick_network,
+            commands::quick::quick_wifi_join,
+            commands::quick::quick_wifi_disconnect,
+            commands::quick::quick_wifi_forget,
+            commands::quick::quick_set_radio,
+            commands::quick::quick_open_settings,
+            commands::tray::tray_state,
+            commands::tray::tray_click,
+            commands::tray::set_tray_config,
+            commands::system::set_onboarded,
             commands::preview::preview_show,
             commands::preview::preview_leave,
             commands::preview::preview_layout,
@@ -134,6 +158,8 @@ pub fn run() {
             commands::preview::preview_close,
             commands::taskbar_pin,
             commands::dock_unpin,
+            commands::dock_pin_paths,
+            commands::open_studio,
             commands::dock_reorder_pins,
             commands::dock_menu_focus,
             commands::system::get_guard_status,
@@ -142,6 +168,7 @@ pub fn run() {
             commands::system::restore_windows_taskbar,
             commands::system::set_dock_displays,
             commands::system::set_dock_reserve_space,
+            commands::system::set_dock_magnify,
             commands::system::get_autostart,
             commands::system::set_autostart,
             commands::system::get_system_status,
@@ -153,6 +180,10 @@ pub fn run() {
             commands::widgets::set_widget_enabled,
             commands::widgets::set_widget_size,
             commands::widgets::set_widget_setting,
+            commands::widgets::widget_add,
+            commands::widgets::widget_move,
+            commands::widgets::widget_remove,
+            commands::widgets::widget_drag,
         ])
         .register_asynchronous_uri_scheme_protocol(icons::SCHEME, icons::handle)
         .setup(move |app| {
@@ -177,12 +208,15 @@ pub fn run() {
             app.manage(taskbar::TaskbarService::start(app.handle().clone())?);
             widgets::start(app.handle());
             preview::start(app.handle());
+            panels::start(app.handle());
+            quick::start(app.handle());
             tray::create(app.handle())?;
+            tray_icons::start(app.handle());
             dock::sync(app.handle());
             guard::sync(app.handle());
-            // ARC is a taskbar: it starts quietly. ARC Studio opens on the
-            // first run only (and on a second launch, see the plugin above).
-            if first_run {
+            // ARC is a taskbar: it starts quietly. ARC Studio opens until its
+            // first-run guide is done (E19), and on a second launch (plugin above).
+            if first_run || !app.state::<AppState>().config().onboarded {
                 studio::show(app.handle());
             }
             Ok(())
@@ -205,6 +239,8 @@ pub fn run() {
         } => api.prevent_exit(),
         RunEvent::Exit => {
             tracing::info!("ARC exiting");
+            // Icons go back to Explorer's tray before anything else stops.
+            tray_icons::stop(app);
             // The standard taskbar comes back whenever ARC is not running.
             if let Some(guard) = app.try_state::<Arc<Guard>>() {
                 guard.restore();

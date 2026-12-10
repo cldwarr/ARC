@@ -1,13 +1,15 @@
-//! Phase 6 commands: ARC Widgets. Docks read widgets and send widget
-//! commands (checked against the widget's permissions); ARC Studio shows,
-//! hides, sizes and configures widgets.
+//! ARC Widgets commands. Docks read widgets and send widget commands
+//! (checked against the widget's permissions). ARC Studio and ARC Dock both
+//! arrange widgets: add, move, size, configure and remove them (the Dock
+//! through drag and drop and the widget's own menu). Only ARC Studio turns
+//! widget types on and off and drags widgets from its gallery.
 
 use arc_contracts::{
-    ArcConfig, ErrorCode, IpcError, WidgetCommand, WidgetInstanceConfig, WidgetSize,
-    WidgetsSnapshot,
+    ArcConfig, ErrorCode, IpcError, WidgetCommand, WidgetDrag, WidgetDragPhase,
+    WidgetInstanceConfig, WidgetSize, WidgetsSnapshot, events,
 };
 use arc_widgets::manager::{self, ManagerError};
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use super::{broadcast_config, persistence_error, require_dock};
 use crate::state::AppState;
@@ -22,6 +24,15 @@ fn require_studio(window: &WebviewWindow) -> Result<(), IpcError> {
             ErrorCode::InvalidInput,
             "only ARC Studio can change widgets",
         ))
+    }
+}
+
+/// ARC Studio or an ARC Dock window.
+fn require_studio_or_dock(window: &WebviewWindow) -> Result<(), IpcError> {
+    if window.label() == studio::LABEL {
+        Ok(())
+    } else {
+        require_dock(window)
     }
 }
 
@@ -57,7 +68,17 @@ pub fn widget_command(
     window: WebviewWindow,
     service: State<'_, WidgetsService>,
 ) -> Result<(), IpcError> {
-    require_dock(&window)?;
+    // The Dock may act for any instance; a panel only for its own.
+    match crate::panels::instance_for_label(window.label()) {
+        Some(own) if own == instance => {}
+        Some(_) => {
+            return Err(IpcError::new(
+                ErrorCode::InvalidInput,
+                "a panel may act only for its own widget",
+            ));
+        }
+        None => require_dock(&window)?,
+    }
     service.command(&instance, command)
 }
 
@@ -88,7 +109,7 @@ pub fn set_widget_size(
     state: State<'_, AppState>,
     service: State<'_, WidgetsService>,
 ) -> Result<ArcConfig, IpcError> {
-    require_studio(&window)?;
+    require_studio_or_dock(&window)?;
     let registry = service.registry().clone();
     edit_widgets(&app, &state, |list| {
         manager::set_size(list, &registry, &instance, size)
@@ -105,9 +126,101 @@ pub fn set_widget_setting(
     state: State<'_, AppState>,
     service: State<'_, WidgetsService>,
 ) -> Result<ArcConfig, IpcError> {
-    require_studio(&window)?;
+    require_studio_or_dock(&window)?;
     let registry = service.registry().clone();
     edit_widgets(&app, &state, |list| {
         manager::set_setting(list, &registry, &instance, &key, &value)
     })
+}
+
+/// Adds a widget at `index` (`None` = the end): dropped on ARC Dock.
+#[tauri::command]
+pub fn widget_add(
+    widget: String,
+    index: Option<usize>,
+    size: Option<WidgetSize>,
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    service: State<'_, WidgetsService>,
+) -> Result<ArcConfig, IpcError> {
+    require_studio_or_dock(&window)?;
+    let registry = service.registry().clone();
+    let updated = edit_widgets(&app, &state, |list| {
+        manager::insert(list, &registry, &widget, index, size).map(|_| ())
+    })?;
+    tracing::info!(widget, ?index, "widget added");
+    Ok(updated)
+}
+
+/// Moves a widget along the Dock.
+#[tauri::command]
+pub fn widget_move(
+    instance: String,
+    index: usize,
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ArcConfig, IpcError> {
+    require_studio_or_dock(&window)?;
+    edit_widgets(&app, &state, |list| {
+        manager::move_to(list, &instance, index)
+    })
+}
+
+/// «Убрать из Dock».
+#[tauri::command]
+pub fn widget_remove(
+    instance: String,
+    window: WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ArcConfig, IpcError> {
+    require_studio_or_dock(&window)?;
+    let updated = edit_widgets(&app, &state, |list| manager::remove(list, &instance))?;
+    tracing::info!(instance, "widget removed");
+    Ok(updated)
+}
+
+/// ARC Studio drags a widget from its gallery: every Dock hears where the
+/// pointer is in its own window, and the one under it shows (and on drop
+/// takes) the widget. The cursor is read here, so Studio's own coordinates
+/// (another monitor, another DPI) never matter.
+#[tauri::command]
+pub fn widget_drag(
+    widget: String,
+    size: WidgetSize,
+    phase: WidgetDragPhase,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<(), IpcError> {
+    require_studio(&window)?;
+    if widget.is_empty() || widget.len() > 128 {
+        return Err(IpcError::new(ErrorCode::InvalidInput, "bad widget drag"));
+    }
+    let cursor = app.cursor_position().ok();
+    for label in crate::dock::labels(&app) {
+        let Some(dock) = app.get_webview_window(&label) else {
+            continue;
+        };
+        // Far outside every window when the cursor is unknown: Docks clear.
+        let (x, y) = match (cursor, dock.inner_position(), dock.scale_factor()) {
+            (Some(c), Ok(origin), Ok(scale)) if scale > 0.0 => (
+                (c.x - f64::from(origin.x)) / scale,
+                (c.y - f64::from(origin.y)) / scale,
+            ),
+            _ => (-1e6, -1e6),
+        };
+        let drag = WidgetDrag {
+            widget: widget.clone(),
+            size,
+            phase,
+            x,
+            y,
+        };
+        if let Err(err) = app.emit_to(label.as_str(), events::WIDGET_DRAG, drag) {
+            tracing::debug!(error = %err, label, "widget drag not delivered to a Dock");
+        }
+    }
+    Ok(())
 }

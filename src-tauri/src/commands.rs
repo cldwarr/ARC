@@ -18,8 +18,11 @@ use crate::state::AppState;
 use crate::taskbar::TaskbarService;
 use crate::{dock, studio};
 
+pub mod panels;
 pub mod preview;
+pub mod quick;
 pub mod system;
+pub mod tray;
 pub mod widgets;
 
 /// Longest frontend log message accepted; longer ones are truncated.
@@ -401,6 +404,128 @@ pub fn taskbar_pin(
             name: None,
             target,
         });
+    })
+}
+
+/// What a file dropped on ARC Dock pins, or why it cannot be pinned.
+fn pin_target_for_file(path: &std::path::Path) -> Result<(LaunchTarget, Option<String>), IpcError> {
+    let refuse = || {
+        IpcError::new(
+            ErrorCode::InvalidInput,
+            "Закрепить можно программу (.exe) или ярлык",
+        )
+    };
+    if !path.is_absolute() || !path.is_file() {
+        return Err(refuse());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .ok_or_else(refuse)?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned);
+    let as_path = |p: &std::path::Path| LaunchTarget::Path {
+        path: p.to_string_lossy().into_owned(),
+    };
+    match ext.as_str() {
+        "exe" => Ok((as_path(path), None)),
+        // A plain shortcut to a program pins the program, so it matches the
+        // app's running windows; one with arguments or without a file
+        // (Store apps) pins the shortcut itself. Its name is the shortcut's.
+        "lnk" => {
+            let target = arc_platform_windows::startup::read_shortcut(path).ok();
+            let program = target.filter(|t| {
+                t.arguments.trim().is_empty() && t.path.to_ascii_lowercase().ends_with(".exe")
+            });
+            match program {
+                Some(t) => Ok((
+                    LaunchTarget::Path {
+                        path: t.path.clone(),
+                    },
+                    stem,
+                )),
+                None => Ok((as_path(path), stem)),
+            }
+        }
+        "url" | "appref-ms" => Ok((as_path(path), stem)),
+        _ => Err(refuse()),
+    }
+}
+
+/// ARC Dock opens ARC Studio, on `page` if given (a widget's menu sends
+/// "widgets"). Async: a WebView must not be built on the main thread while
+/// the event loop runs (wry#583).
+#[tauri::command]
+pub async fn open_studio(
+    page: Option<String>,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<(), IpcError> {
+    require_dock(&window)?;
+    studio::show(&app);
+    if let Some(page) = page.filter(|p| studio::PAGES.contains(&p.as_str())) {
+        // A Studio that is already open switches; a new one reads the page
+        // the Dock left in local storage.
+        if let Err(err) = app.emit_to(studio::LABEL, events::STUDIO_NAVIGATE, page) {
+            tracing::debug!(error = %err, "studio navigate not delivered");
+        }
+    }
+    Ok(())
+}
+
+/// Pins programs or shortcuts dropped on ARC Dock, at `index` among the
+/// pins (`None` = after them). Already pinned ones are skipped.
+#[tauri::command]
+pub async fn dock_pin_paths(
+    paths: Vec<String>,
+    index: Option<usize>,
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Result<ArcConfig, IpcError> {
+    require_dock(&window)?;
+    if paths.is_empty() || paths.len() > DockConfig::MAX_PINNED {
+        return Err(IpcError::new(ErrorCode::InvalidInput, "nothing to pin"));
+    }
+    // Reading shortcuts uses COM and the disk: off the main thread.
+    let resolved = tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .iter()
+            .map(|p| pin_target_for_file(std::path::Path::new(p)))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(internal)?;
+    let mut targets = Vec::new();
+    let mut first_error = None;
+    for item in resolved {
+        match item {
+            Ok(t) => targets.push(t),
+            Err(e) => first_error = first_error.or(Some(e)),
+        }
+    }
+    if targets.is_empty() {
+        return Err(
+            first_error.unwrap_or_else(|| IpcError::new(ErrorCode::InvalidInput, "nothing to pin"))
+        );
+    }
+    commit_pins(&app, |pins| {
+        let mut at = index.unwrap_or(pins.len()).min(pins.len());
+        for (target, name) in targets {
+            if pins.len() >= DockConfig::MAX_PINNED || pins.iter().any(|p| p.target == target) {
+                continue;
+            }
+            let label = name.clone().unwrap_or_else(|| match &target {
+                LaunchTarget::Path { path } => std::path::Path::new(path)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                LaunchTarget::AppUserModelId { id } => id.clone(),
+            });
+            let id = new_pin_id(&label, pins);
+            tracing::info!(id, ?target, "pinning a dropped file");
+            pins.insert(at, PinnedApp { id, name, target });
+            at += 1;
+        }
     })
 }
 

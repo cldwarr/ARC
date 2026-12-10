@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-quick-set-output"
+description = "Enables the quick_set_output command without any pre-configured scope."
+commands.allow = ["quick_set_output"]
+
+[[permission]]
+identifier = "deny-quick-set-output"
+description = "Denies the quick_set_output command without any pre-configured scope."
+commands.deny = ["quick_set_output"]

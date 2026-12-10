@@ -188,6 +188,54 @@ pub fn add(
     Ok(id)
 }
 
+/// Adds an instance of `widget` at `index` (clamped; `None` = the end), with
+/// an optional size: a widget dropped on ARC Dock. Returns its id.
+pub fn insert(
+    list: &mut Vec<WidgetInstanceConfig>,
+    registry: &WidgetRegistry,
+    widget: &str,
+    index: Option<usize>,
+    size: Option<WidgetSize>,
+) -> Result<String, ManagerError> {
+    let id = add(list, registry, widget)?;
+    if let Some(size) = size {
+        if let Err(err) = set_size(list, registry, &id, size) {
+            list.retain(|c| c.id != id);
+            return Err(err);
+        }
+    }
+    if let Some(index) = index {
+        move_to(list, &id, index)?;
+    }
+    Ok(id)
+}
+
+/// Moves an instance to `index` (clamped): dragging it along the Dock.
+pub fn move_to(
+    list: &mut Vec<WidgetInstanceConfig>,
+    instance: &str,
+    index: usize,
+) -> Result<(), ManagerError> {
+    let from = list
+        .iter()
+        .position(|c| c.id == instance)
+        .ok_or_else(|| ManagerError::UnknownInstance(instance.into()))?;
+    let entry = list.remove(from);
+    let to = index.min(list.len());
+    list.insert(to, entry);
+    Ok(())
+}
+
+/// Removes one instance: «Убрать из Dock» in its menu.
+pub fn remove(list: &mut Vec<WidgetInstanceConfig>, instance: &str) -> Result<(), ManagerError> {
+    let before = list.len();
+    list.retain(|c| c.id != instance);
+    if list.len() == before {
+        return Err(ManagerError::UnknownInstance(instance.into()));
+    }
+    Ok(())
+}
+
 /// Shows (one instance, added if missing) or hides (all instances of) a
 /// widget type: the ARC Studio switch.
 pub fn set_enabled(
@@ -381,5 +429,35 @@ mod tests {
             set_setting(&mut list, &r, "nope", "label", "x"),
             Err(ManagerError::UnknownInstance(_))
         ));
+    }
+
+    #[test]
+    fn insert_move_and_remove() {
+        let r = registry();
+        let mut list = vec![
+            WidgetInstanceConfig::new("clock", "arc.clock"),
+            WidgetInstanceConfig::new("media", "arc.media"),
+        ];
+        let id = insert(&mut list, &r, "arc.clock", Some(1), Some(WidgetSize::L)).expect("insert");
+        assert_eq!(id, "clock-2");
+        let ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["clock", "clock-2", "media"]);
+        assert_eq!(list[1].size, Some(WidgetSize::L));
+
+        move_to(&mut list, "clock", 99).expect("move");
+        let ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["clock-2", "media", "clock"]);
+        move_to(&mut list, "clock", 0).expect("move");
+        assert_eq!(list[0].id, "clock");
+
+        remove(&mut list, "media").expect("remove");
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            remove(&mut list, "media"),
+            Err(ManagerError::UnknownInstance("media".into()))
+        );
+        assert!(move_to(&mut list, "nope", 0).is_err());
+        assert!(insert(&mut list, &r, "acme.x", None, None).is_err());
+        assert_eq!(list.len(), 2, "a failed insert leaves nothing behind");
     }
 }

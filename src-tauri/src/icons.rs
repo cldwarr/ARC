@@ -1,7 +1,9 @@
 //! `arc-icon://` — application icons for the frontend (ADR-0003).
 //!
 //! URL shapes: `http://arc-icon.localhost/pinned/<pin-id>/<pixels>?v=<version>`
-//! and `/app/<icon-hash>/<pixels>` for running apps the taskbar knows about.
+//! `/app/<icon-hash>/<pixels>` for running apps the taskbar knows about, and
+//! `/audio/<pid>/<pixels>` for apps in the ARC Quick volume mixer, and
+//! `/tray/<id>/<pixels>` for icons ARC Tray hosts (rendered by the app).
 //! (WebView2 serves custom schemes over `http://<scheme>.localhost`).
 //! Only icons of configured pins and of running taskbar apps are served — a
 //! page cannot ask for the icon of an arbitrary path. Extraction runs on the
@@ -53,6 +55,10 @@ enum Source<'a> {
     Pinned(&'a str),
     /// A running app known to the taskbar, by icon hash.
     App(&'a str),
+    /// An app in the ARC Quick volume mixer, by process id.
+    Audio(u32),
+    /// A notification-area icon ARC Tray hosts, by id.
+    Tray(&'a str),
 }
 
 /// Parses `/pinned/<id>/<px>` and `/app/<hash>/<px>`.
@@ -67,6 +73,8 @@ fn parse_path(path: &str) -> Option<(Source<'_>, u32)> {
     let source = match kind {
         "pinned" if arc_core::config::is_valid_pin_id(id) => Source::Pinned(id),
         "app" if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) => Source::App(id),
+        "audio" => Source::Audio(id.parse().ok().filter(|pid| *pid > 0)?),
+        "tray" if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) => Source::Tray(id),
         _ => return None,
     };
     Some((source, px.clamp(MIN_PX, MAX_PX)))
@@ -88,6 +96,17 @@ pub fn handle(
         return respond_status(responder, StatusCode::BAD_REQUEST);
     };
     let state = ctx.app_handle().state::<AppState>();
+    if let Source::Tray(id) = source {
+        // Already a PNG, rendered when the app sent the icon.
+        return match ctx
+            .app_handle()
+            .state::<crate::tray_icons::TrayIconsService>()
+            .png(id)
+        {
+            Some(png) => respond_png(responder, &png),
+            None => respond_status(responder, StatusCode::NOT_FOUND),
+        };
+    }
     let target = match source {
         Source::Pinned(id) => state
             .config()
@@ -97,6 +116,12 @@ pub fn handle(
             .find(|p| p.id == id)
             .map(|p| crate::dock::shell_target(&p.target)),
         Source::App(hash) => ctx.app_handle().state::<TaskbarService>().icon_target(hash),
+        Source::Audio(pid) => ctx
+            .app_handle()
+            .state::<crate::quick::QuickService>()
+            .audio_icon_path(pid)
+            .map(ShellTarget::Path),
+        Source::Tray(_) => None,
     };
     let Some(target) = target else {
         return respond_status(responder, StatusCode::NOT_FOUND);

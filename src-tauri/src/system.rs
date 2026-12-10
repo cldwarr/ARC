@@ -28,6 +28,7 @@ impl SystemService {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();
             dock::emit_to_docks(&app, events::SYSTEM_STATUS, &next);
+            crate::panels::emit_to_panels(&app, events::SYSTEM_STATUS, &next);
         })?;
         Ok(Self { status, monitor })
     }

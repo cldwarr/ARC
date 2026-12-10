@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use arc_contracts::{ArcConfig, DockConfig, PinnedApp};
+use arc_contracts::{ArcConfig, DockConfig, PinnedApp, TrayConfig};
 
 /// A value that was out of range and has been replaced. Reported to the log
 /// so the user can find out why a hand-edited setting did not apply.
@@ -29,6 +29,7 @@ pub fn validate(config: &mut ArcConfig) -> Vec<Correction> {
     );
 
     validate_pins(&mut config.dock.pinned, &mut corrections);
+    validate_tray_pins(&mut config.tray.pinned, &mut corrections);
 
     corrections
 }
@@ -40,6 +41,20 @@ pub fn is_valid_pin_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Tray pins are opaque ids; keep them short, unique and bounded.
+fn validate_tray_pins(pins: &mut Vec<String>, corrections: &mut Vec<Correction>) {
+    let before = pins.len();
+    let mut seen = HashSet::new();
+    pins.retain(|p| !p.is_empty() && p.len() <= TrayConfig::MAX_PIN_LEN && seen.insert(p.clone()));
+    pins.truncate(TrayConfig::MAX_PINNED);
+    if pins.len() != before {
+        corrections.push(Correction {
+            field: "tray.pinned",
+            reason: format!("{} invalid or extra entries removed", before - pins.len()),
+        });
+    }
 }
 
 fn validate_pins(pins: &mut Vec<PinnedApp>, corrections: &mut Vec<Correction>) {

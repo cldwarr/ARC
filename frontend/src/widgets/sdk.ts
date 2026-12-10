@@ -39,10 +39,26 @@ export interface CompactView {
   destroy?(): void;
 }
 
+/**
+ * What an Expanded view (ARC Panel, ADR-0013) gets. The panel window owns
+ * the chrome (title, pin, close); the view fills the body. It shares the
+ * compact view's data and formatting, never its DOM.
+ */
+export interface ExpandedContext {
+  readonly instance: WidgetInstance;
+  readonly manifest: WidgetManifest;
+  command(command: WidgetCommand): Promise<void>;
+}
+
+/** Same life cycle as a compact view. */
+export type ExpandedView = CompactView;
+
 export interface WidgetDefinition<E = HTMLElement> {
   /** The manifest id this presentation belongs to. */
   readonly id: string;
   mountCompact(root: E, ctx: WidgetContext): CompactView;
+  /** Present when the manifest lists the `expanded` presentation. */
+  mountExpanded?(root: HTMLElement, ctx: ExpandedContext): ExpandedView;
 }
 
 /** The payload kind each provider publishes. */

@@ -511,6 +511,11 @@ fn run(app: AppHandle, rx: Receiver<Input>, shared: Arc<Mutex<Shared>>, overflow
             // A newly activated window may not have been seen yet.
             if let Some(h) = h {
                 worker.observe(win::root_owner(h));
+                // A click outside closes unpinned ARC Panels.
+                let app = worker.app.clone();
+                let _ = worker
+                    .app
+                    .run_on_main_thread(move || crate::panels::on_foreground(&app, h));
             }
             worker.set_foreground(h.or_else(win::foreground));
         }

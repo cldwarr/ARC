@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick",
+  "description": "ARC Quick panels (network and sound, ADR-0016): read and change the master volume, the default playback device and per-app volumes; list Wi-Fi networks and join, leave or forget them; switch Wi-Fi, Bluetooth and airplane mode; open the matching Windows Settings pages. Each command also checks that the caller is the matching quick panel.",
+  "windows": ["panel-quick_network", "panel-quick_sound"],
+  "permissions": [
+    "allow-quick-sound",
+    "allow-quick-set-volume",
+    "allow-quick-set-muted",
+    "allow-quick-set-output",
+    "allow-quick-set-app-volume",
+    "allow-quick-network",
+    "allow-quick-wifi-join",
+    "allow-quick-wifi-disconnect",
+    "allow-quick-wifi-forget",
+    "allow-quick-set-radio",
+    "allow-quick-open-settings"
+  ]
+}

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * ARC design tokens.
  *
  * The ONLY place where visual values live (ADR-0009). Components reference
@@ -6,7 +6,7 @@
  *
  * - Unprefixed tokens mirror the YAML keys of DESIGN-apple.md
  *   (colors.*, rounded.*, spacing.*, typography.*).
- * - `--arc-*` tokens are documented extensions E1–E10 from
+ * - `--arc-*` tokens are documented extensions E1вЂ“E10 from
  *   docs/design/arc-design-system.md (accepted 2026-12-07).
  * - Semantic `--surface-*`, `--text-*`, `--accent*` tokens are what components
  *   use; they switch between light and dark themes (E1).
@@ -94,6 +94,19 @@
   --arc-dur-fast: 120ms;
   --arc-dur-base: 200ms;
   --arc-dur-slow: 320ms;
+  /* Springs (E5, 2026-12-08): a light overshoot, then settle, like Windows 11. */
+  --arc-ease-spring: linear(
+    0, 0.06 3%, 0.22 7%, 0.45 12%, 0.7 18%, 0.88 24%, 0.98 30%, 1.03 36%, 1.045 42%,
+    1.04 48%, 1.02 56%, 1.005 66%, 0.998 78%, 1
+  );
+  --arc-dur-spring: 420ms;
+  --arc-dur-bounce: 640ms; /* an app launching: two hops */
+  --arc-icon-press-scale: 0.82; /* the icon squeezes, the tile stays */
+  --arc-icon-hop: 5px;
+  --arc-icon-launch-hop: 8px;
+  --arc-media-swap-rise: 6px; /* the next track's name rises in */
+  --arc-drop-slot-inset: 4px; /* drop gap outline inside its cell */
+  --arc-drop-slot-border: 1.5px;
 
   /* ---- interaction ---------------------------------------------------- */
   --arc-press-scale: 0.95; /* DESIGN-apple.md: system-wide press state */
@@ -113,22 +126,47 @@
   --arc-dock-separator-height: 24px;
   /* ARC Tray glyphs: smaller than app icons, like system text (E7). */
   --arc-dock-sys-glyph: 18px;
-  /* Transparent, click-through room around the Dock for tooltips (ADR-0008). */
-  --arc-dock-headroom: 48px;
+  /* Transparent, click-through room around the Dock for tooltips, menus and
+     the hover lift (ADR-0008). Large enough that opening a menu changes only
+     the window region: resizing the window shows one stale WebView frame. */
+  --arc-dock-headroom: 320px;
   --arc-dock-overhang: 96px;
   /* The Dock window resizes in these steps; smaller changes move only its region. */
   --arc-dock-width-step: 96px;
+  /* E15: hover magnification, by the Dock settings "size" and "width":
+     the scale of the icon under the pointer, and the width of the bell
+     curve in Dock cells (neighbours grow less, like an arc). */
+  --arc-dock-magnify-small: 1.3;
+  --arc-dock-magnify-medium: 1.6;
+  --arc-dock-magnify-large: 1.9;
+  --arc-dock-magnify-narrow: 0.85;
+  --arc-dock-magnify-normal: 1.25;
+  --arc-dock-magnify-wide: 1.8;
 
   /* ---- E10: ARC Widgets in the Dock (compact views) ------------------ */
-  --arc-widget-meter-width: 28px;
   --arc-widget-meter-height: 3px;
   --arc-widget-meter-value: 4.5ch; /* "100 %" in tabular figures */
-  --arc-widget-media-text: 150px;
   --arc-widget-button: 28px;
   --arc-widget-glyph: 16px;
 
+  /* ---- E14: widget tiles, 1Г—1 / 2Г—1 / 3Г—1 Dock cells ------------------ */
+  --arc-widget-inner-gap: var(--spacing-xxs);
+  --arc-widget-inner-pad: 6px;
+  --arc-widget-face: 30px; /* analog clock face */
+  --arc-widget-ring: 24px; /* load ring */
+  --arc-widget-ring-stroke: 2.5px;
+  --arc-widget-ring-text: 10px; /* number in the ring, name under it */
+  --arc-widget-gauge-gap: 2px;
+  --arc-widget-meter-name: 3.2ch; /* "РћР—РЈ" */
+  --arc-widget-meter-gap: 1px;
+  --arc-widget-high-weight: 700; /* a load at 90 % and above */
+  --arc-widget-removing-opacity: 0.4; /* dragged off the Dock: let go to remove */
+  --arc-dock-drop-margin: 24px; /* a drag from ARC Studio counts this close to the Dock */
+  --arc-menu-segment-height: 28px;
+  --arc-menu-segment-gap: 2px;
+
   /* ---- E11: window previews (ADR-0012) -------------------------------- */
-  --arc-preview-delay: 400ms; /* hover time before the first preview */
+  --arc-preview-delay: 0ms; /* hover time before the first preview: none, instant */
   --arc-preview-thumb-height: 128px;
   --arc-preview-thumb-min: 96px;
   --arc-preview-thumb-max: 240px;
@@ -140,13 +178,52 @@
   --arc-preview-radius: var(--rounded-md);
   --arc-preview-tile-radius: var(--rounded-sm);
 
+  /* ---- E12: ARC Panels, expanded widgets (ADR-0013) ------------------ */
+  --arc-panel-width: 320px;
+  --arc-panel-width-narrow: 280px; /* Clock */
+  --arc-panel-radius: var(--rounded-lg);
+  --arc-panel-padding: var(--spacing-md);
+  --arc-panel-gap: var(--spacing-sm);
+  --arc-panel-header-height: 28px;
+  --arc-panel-button: 28px;
+  --arc-panel-primary-button: 40px;
+  --arc-panel-spark-height: 28px;
+  --arc-panel-spark-stroke: 2px;
+  --arc-panel-meter-height: 4px;
+  --arc-panel-appear-scale: 0.94;
+  --arc-panel-rise: 14px; /* opens from the Dock: rises this far */
+  --arc-panel-stagger: 35ms; /* rows appear one after another */
+  --arc-panel-row-rise: 8px;
+  /* E17: ARC Quick (network and sound panels, ADR-0016). */
+  --arc-quick-width: 344px;
+  --arc-quick-tile-height: 72px;
+  --arc-quick-tile-radius: 16px;
+  --arc-quick-row-radius: 12px;
+  --arc-quick-row-height: 44px;
+  --arc-quick-icon: 22px;
+  --arc-quick-app-icon: 20px;
+  --arc-quick-track: 6px;
+  --arc-quick-thumb: 16px;
+  --arc-quick-thumb-held: 20px;
+  --arc-quick-list-max: 264px; /* WiвЂ‘Fi list scrolls past ~6 networks */
+  --arc-quick-error: #d9363e; /* a failed join: the message under the field */
+  --arc-quick-thumb-shadow: 0 2px 6px rgb(0 0 0 / 0.22);
+
+  /* E18: ARC Tray, variant B — app icons in the Dock and the overflow panel. */
+  --arc-dock-tray-icon: 18px;
+  --arc-dock-tray-cell: 30px;
+  --arc-tray-icon: 20px;
+  --arc-tray-cell: 40px;
+  --arc-tray-columns: 5;
+  --arc-tray-gap: 2px;
+
   /* ---- E8: tooltip ---------------------------------------------------- */
   --arc-tooltip-fill: rgb(39 39 41 / 0.95); /* tile-1 @ 95%, both themes */
   --arc-tooltip-text: var(--color-body-on-dark);
   --arc-tooltip-radius: var(--rounded-sm);
   --arc-tooltip-padding: 6px var(--spacing-sm);
   --arc-tooltip-gap: var(--spacing-xs);
-  --arc-tooltip-delay: 500ms;
+  --arc-tooltip-delay: 0ms; /* instant (user request 2026-12-08) */
 
   /* ---- E8: context menu ----------------------------------------------- */
   --arc-menu-radius: var(--rounded-md);
@@ -164,9 +241,93 @@
   --arc-indicator-active-width: 16px;
   --arc-indicator-offset: 1px; /* the icon starts 6px above the tile edge */
   --arc-indicator-pulse: 600ms;
+  --arc-indicator-gap: 3px; /* several windows: the second mark sits this far off */
 
   /* ---- E2: frosted material (CSS fallback; DWM backdrop on Win11) ----- */
   --arc-material-blur: saturate(180%) blur(20px);
+
+  /* ---- E13: ARC Glass вЂ” ARC Studio (2026-12-08, the user's reference) -- */
+  /* A blue glass sidebar that fades into navy, glass pills for sections, a
+     white tab that joins the selected section to a white rail of actions. */
+  --glass-sidebar-width: 300px;
+  --glass-sidebar-collapsed: 92px;
+  --glass-rail-width: 76px;
+  --glass-pad: 20px; /* sidebar padding; the tab reaches past it to the rail */
+  --glass-frame-margin: 12px;
+  --glass-frame-radius: 30px;
+  --glass-item-height: 46px;
+  --glass-item-radius: 18px;
+  --glass-item-gap: 8px;
+  --glass-concave: 16px; /* the curve where the tab meets the rail */
+  --glass-rail-button: 48px;
+  --glass-rail-radius: 16px;
+  --glass-logo: 46px;
+  --glass-icon: 20px;
+  --glass-dot: 12px;
+  --glass-ring: 44px;
+  --glass-avatar: 44px;
+  --glass-card-radius: 22px;
+  --glass-blur: saturate(160%) blur(24px);
+  /* Brand colours: the same in both themes. */
+  --glass-sidebar-top: #3a64d8;
+  --glass-sidebar-mid: #1b2c63;
+  --glass-sidebar-bottom: #0e1529;
+  --glass-on-sidebar: #ffffff;
+  --glass-on-sidebar-muted: rgb(255 255 255 / 0.62);
+  --glass-on-sidebar-faint: rgb(255 255 255 / 0.42);
+  --glass-pill: rgb(255 255 255 / 0.07);
+  --glass-pill-hover: rgb(255 255 255 / 0.13);
+  --glass-pill-border: rgb(255 255 255 / 0.12);
+  --glass-pill-highlight: inset 0 1px 0 rgb(255 255 255 / 0.14);
+  --glass-tab: #ffffff;
+  --glass-tab-ink: #0d1424;
+  --glass-rail-chip: #eef1f7;
+  --glass-rail-chip-hover: #e2e7f1;
+  --glass-rail-ink: #3b4256;
+  --glass-rail-faint: #9aa1b2;
+  --glass-blue-top: #3f7bff;
+  --glass-blue-bottom: #2456d6;
+  --glass-blue-glow: 0 8px 20px rgb(47 107 255 / 0.4);
+  --glass-badge: #f4a259;
+  --glass-badge-ink: #2a1600;
+  --glass-gold: #f3c34f;
+  --glass-gold-ink: #2b1d00;
+  --glass-dot-1: #f5b942; /* widget colours, in catalogue order */
+  --glass-dot-2: #3ccf91;
+  --glass-dot-3: #f0679e;
+  --glass-dot-4: #7aa2ff;
+  --glass-online: #34c759;
+  --glass-danger: #e5484d; /* the close button on hover */
+  --glass-on-danger: #ffffff;
+  --glass-pressed: #dfe8ff; /* a rail toggle that is on */
+  --glass-avatar-from: #ffc69e;
+  --glass-avatar-to: #f2875a;
+  --glass-avatar-ink: #3a1606;
+  --glass-light-base: #e9edf6; /* theme previews */
+  --glass-dark-base: #070b17;
+  --glass-frame-shadow: 0 24px 60px rgb(4 8 24 / 0.45);
+}
+
+/* ---- E1/E16: colour sets ------------------------------------------------
+   Each set can also be applied to a single element (`data-theme` and
+   `data-palette` attributes), so theme previews show the real colours.
+   The light set is the default; dark and the named palettes override it. */
+:root,
+[data-theme="light"] {
+  /* Page surfaces: light theme. */
+  --glass-canvas:
+    radial-gradient(1200px 700px at 85% -10%, rgb(108 140 255 / 0.28), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgb(61 100 216 / 0.18), transparent 60%), #e9edf6;
+  --glass-card: rgb(255 255 255 / 0.78);
+  --glass-card-border: rgb(16 24 48 / 0.08);
+  --glass-card-shadow: 0 10px 30px rgb(16 24 48 / 0.06);
+  --glass-field: rgb(16 24 48 / 0.05);
+  --glass-field-hover: rgb(16 24 48 / 0.09);
+  --glass-chip-selected: #ffffff;
+  --glass-chip-selected-ink: #0d1424;
+  --glass-text: #0d1424;
+  --glass-text-muted: #4b5468;
+  --glass-text-faint: #7d8597;
 
   /* ---- semantic tokens: light theme (default) ------------------------- */
   color-scheme: light;
@@ -190,18 +351,33 @@
   --arc-hover-fill: rgb(29 29 31 / 0.06); /* E4: ink @ 6% */
   --arc-active-fill: rgb(29 29 31 / 0.05); /* E6: tile under the foreground app */
   --arc-selected-fill: var(--color-canvas);
+  --arc-widget-tile: rgb(29 29 31 / 0.035); /* E14: a widget's resting tile */
+  --arc-widget-face-fill: rgb(29 29 31 / 0.04);
+  /* E16: the Dock body (and its water surface, E15): a soft vertical
+     gradient with a bright line along the top, like the Studio glass. */
+  --dock-surface-top: rgb(255 255 255 / 0.94);
+  --dock-surface-bottom: rgb(232 237 247 / 0.96);
+  --dock-surface-edge: rgb(16 24 48 / 0.1);
+  --dock-surface-shine: rgb(255 255 255 / 0.95);
 }
 
 /* ---- E1: dark theme --------------------------------------------------- */
 /* Applied when the user picks Dark, or picks System and Windows is dark.  */
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+[data-theme="dark"] {
   color-scheme: dark;
   --surface-canvas: var(--color-surface-tile-3);
-  --surface-card: var(--color-surface-tile-1);
-  --surface-raised: var(--color-surface-tile-2);
-  --surface-material: rgb(39 39 41 / 0.8); /* tile-1 @ 80% (E2) */
-  --surface-material-on-backdrop: rgb(39 39 41 / 0.35);
-  --surface-material-opaque: rgb(39 39 41 / 0.94);
+  /* E16: ARC's dark theme is the Studio's navy, also in the Dock, menus and
+     panels (was neutral tile grey). */
+  --surface-card: #141d38;
+  --surface-raised: #1a2443;
+  --surface-material: rgb(17 25 50 / 0.85);
+  --surface-material-on-backdrop: rgb(17 25 50 / 0.4);
+  --surface-material-opaque: rgb(17 25 50 / 0.96);
+  --dock-surface-top: rgb(30 47 104 / 0.94);
+  --dock-surface-bottom: rgb(11 17 34 / 0.97);
+  --dock-surface-edge: rgb(255 255 255 / 0.12);
+  --dock-surface-shine: rgb(255 255 255 / 0.14);
   --text-primary: var(--color-body-on-dark);
   --text-secondary: var(--color-body-muted);
   --text-tertiary: var(--color-ink-muted-48);
@@ -211,6 +387,263 @@
   --arc-hover-fill: rgb(255 255 255 / 0.1); /* E4 */
   --arc-active-fill: rgb(255 255 255 / 0.07); /* E6 */
   --arc-selected-fill: var(--color-surface-tile-2);
+  --arc-widget-tile: rgb(255 255 255 / 0.05); /* E14 */
+  --arc-widget-face-fill: rgb(255 255 255 / 0.06);
+  /* E13 page surfaces: deep space behind the glass. */
+  --glass-canvas:
+    radial-gradient(1100px 700px at 80% -20%, rgb(64 98 214 / 0.35), transparent 60%),
+    radial-gradient(900px 700px at -20% 120%, rgb(40 70 170 / 0.25), transparent 60%), #070b17;
+  --glass-card: rgb(255 255 255 / 0.05);
+  --glass-card-border: rgb(255 255 255 / 0.09);
+  --glass-card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --glass-field: rgb(255 255 255 / 0.06);
+  --glass-field-hover: rgb(255 255 255 / 0.11);
+  --glass-chip-selected: #ffffff;
+  --glass-chip-selected-ink: #0d1424;
+  --glass-text: #ffffff;
+  --glass-text-muted: rgb(255 255 255 / 0.66);
+  --glass-text-faint: rgb(255 255 255 / 0.42);
+}
+
+/* ---- E16: named themes -------------------------------------------------
+   Each sits on the light or dark set (the `data-theme` ARC sets with it)
+   and replaces its colours: page, sidebar, accent, surfaces and the Dock. */
+
+/* Р‘РµР¶РµРІР°СЏ: warm sand and paper. */
+:root[data-palette="beige"],
+[data-palette="beige"] {
+  --glass-canvas:
+    radial-gradient(1200px 700px at 85% -10%, rgb(222 178 128 / 0.32), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgb(196 150 104 / 0.2), transparent 60%), #f1e9dc;
+  --glass-sidebar-top: #c8956a;
+  --glass-sidebar-mid: #8b5e3c;
+  --glass-sidebar-bottom: #3f2a1c;
+  --glass-blue-top: #d98a4e;
+  --glass-blue-bottom: #b4683a;
+  --glass-blue-glow: 0 8px 20px rgb(180 104 58 / 0.35);
+  --glass-pressed: #f5e3cf;
+  --glass-tab: #fffaf3;
+  --glass-tab-ink: #2e2117;
+  --glass-rail-chip: #f3eadf;
+  --glass-rail-chip-hover: #eadcca;
+  --glass-rail-ink: #5a4636;
+  --glass-rail-faint: #a8978a;
+  --glass-card: rgb(255 251 245 / 0.8);
+  --glass-card-border: rgb(60 40 20 / 0.08);
+  --glass-card-shadow: 0 10px 30px rgb(60 40 20 / 0.07);
+  --glass-field: rgb(60 40 20 / 0.05);
+  --glass-field-hover: rgb(60 40 20 / 0.09);
+  --glass-chip-selected: #fffaf3;
+  --glass-chip-selected-ink: #2e2117;
+  --glass-text: #2e2117;
+  --glass-text-muted: #6b5a4a;
+  --glass-text-faint: #9a8a7a;
+  --glass-frame-shadow: 0 24px 60px rgb(60 40 20 / 0.3);
+  --surface-card: #fffaf3;
+  --surface-raised: #f8f1e6;
+  --surface-material: rgb(246 239 228 / 0.85);
+  --surface-material-on-backdrop: rgb(246 239 228 / 0.4);
+  --surface-material-opaque: rgb(246 239 228 / 0.96);
+  --text-primary: #2e2117;
+  --text-secondary: #5a4a3c;
+  --text-tertiary: #9a8a7a;
+  --accent: #b4683a;
+  --focus-ring: #c9773f;
+  --arc-hairline: rgb(60 40 20 / 0.1);
+  --arc-hover-fill: rgb(60 40 20 / 0.07);
+  --arc-active-fill: rgb(60 40 20 / 0.06);
+  --arc-widget-tile: rgb(60 40 20 / 0.04);
+  --arc-widget-face-fill: rgb(60 40 20 / 0.05);
+  --dock-surface-top: rgb(252 247 239 / 0.95);
+  --dock-surface-bottom: rgb(237 226 210 / 0.97);
+  --dock-surface-edge: rgb(60 40 20 / 0.12);
+  --dock-surface-shine: rgb(255 255 255 / 0.9);
+}
+
+/* РРЅРµР№: cool, icy blue-white. */
+:root[data-palette="frost"],
+[data-palette="frost"] {
+  --glass-canvas:
+    radial-gradient(1200px 700px at 85% -10%, rgb(140 200 245 / 0.38), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgb(170 215 240 / 0.28), transparent 60%), #e8f1f8;
+  --glass-sidebar-top: #8cc4ec;
+  --glass-sidebar-mid: #3e78a8;
+  --glass-sidebar-bottom: #16314a;
+  --glass-blue-top: #4aa3e8;
+  --glass-blue-bottom: #2a7fc4;
+  --glass-blue-glow: 0 8px 20px rgb(42 127 196 / 0.35);
+  --glass-pressed: #dcefff;
+  --glass-tab: #fbfdff;
+  --glass-tab-ink: #0f2233;
+  --glass-rail-chip: #edf4fa;
+  --glass-rail-chip-hover: #e0ebf5;
+  --glass-rail-ink: #3a5163;
+  --glass-rail-faint: #8fa3b4;
+  --glass-card: rgb(255 255 255 / 0.72);
+  --glass-card-border: rgb(20 50 80 / 0.08);
+  --glass-card-shadow: 0 10px 30px rgb(20 50 80 / 0.07);
+  --glass-field: rgb(20 50 80 / 0.05);
+  --glass-field-hover: rgb(20 50 80 / 0.09);
+  --glass-chip-selected: #ffffff;
+  --glass-chip-selected-ink: #0f2233;
+  --glass-text: #0f2233;
+  --glass-text-muted: #46596b;
+  --glass-text-faint: #7f93a5;
+  --glass-frame-shadow: 0 24px 60px rgb(20 50 80 / 0.3);
+  --surface-card: #fbfdff;
+  --surface-raised: #f2f8fc;
+  --surface-material: rgb(236 244 250 / 0.85);
+  --surface-material-on-backdrop: rgb(236 244 250 / 0.4);
+  --surface-material-opaque: rgb(236 244 250 / 0.95);
+  --text-primary: #0f2233;
+  --text-secondary: #3a4d5e;
+  --text-tertiary: #7f93a5;
+  --accent: #2a7fc4;
+  --focus-ring: #3b93da;
+  --arc-hairline: rgb(20 50 80 / 0.1);
+  --arc-hover-fill: rgb(20 50 80 / 0.07);
+  --arc-active-fill: rgb(20 50 80 / 0.06);
+  --arc-widget-tile: rgb(20 50 80 / 0.04);
+  --arc-widget-face-fill: rgb(20 50 80 / 0.05);
+  --dock-surface-top: rgb(250 253 255 / 0.9);
+  --dock-surface-bottom: rgb(219 233 245 / 0.95);
+  --dock-surface-edge: rgb(20 50 80 / 0.12);
+  --dock-surface-shine: rgb(255 255 255 / 0.95);
+}
+
+/* Р“СЂР°С„РёС‚: neutral grey, no colour cast; the rail turns dark too. */
+:root[data-palette="graphite"],
+[data-palette="graphite"] {
+  --glass-canvas:
+    radial-gradient(1100px 700px at 80% -20%, rgb(120 124 132 / 0.22), transparent 60%),
+    radial-gradient(900px 700px at -20% 120%, rgb(90 94 100 / 0.18), transparent 60%), #121315;
+  --glass-sidebar-top: #5d6168;
+  --glass-sidebar-mid: #2d2f33;
+  --glass-sidebar-bottom: #161719;
+  --glass-blue-top: #8a9099;
+  --glass-blue-bottom: #646a73;
+  --glass-blue-glow: 0 8px 20px rgb(0 0 0 / 0.35);
+  --glass-pressed: #464a52;
+  --glass-tab: #2a2c30;
+  --glass-tab-ink: #f2f3f5;
+  --glass-rail-chip: #34363b;
+  --glass-rail-chip-hover: #3d4046;
+  --glass-rail-ink: #d0d3d8;
+  --glass-rail-faint: #7c8088;
+  --glass-card: rgb(255 255 255 / 0.05);
+  --glass-card-border: rgb(255 255 255 / 0.08);
+  --glass-card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --glass-field: rgb(255 255 255 / 0.06);
+  --glass-field-hover: rgb(255 255 255 / 0.1);
+  --glass-chip-selected: #e9eaec;
+  --glass-chip-selected-ink: #141517;
+  --glass-text: #f2f3f5;
+  --glass-text-muted: rgb(255 255 255 / 0.64);
+  --glass-text-faint: rgb(255 255 255 / 0.4);
+  --glass-frame-shadow: 0 24px 60px rgb(0 0 0 / 0.5);
+  --surface-card: #1f2023;
+  --surface-raised: #26272b;
+  --surface-material: rgb(34 35 38 / 0.85);
+  --surface-material-on-backdrop: rgb(34 35 38 / 0.4);
+  --surface-material-opaque: rgb(34 35 38 / 0.96);
+  --text-primary: #f2f3f5;
+  --text-secondary: #c4c6ca;
+  --text-tertiary: #80848b;
+  --accent: #a9b3c1;
+  --focus-ring: #b4bdca;
+  --arc-hairline: rgb(255 255 255 / 0.1);
+  --arc-hover-fill: rgb(255 255 255 / 0.1);
+  --arc-active-fill: rgb(255 255 255 / 0.07);
+  --arc-widget-tile: rgb(255 255 255 / 0.05);
+  --arc-widget-face-fill: rgb(255 255 255 / 0.06);
+  --dock-surface-top: rgb(54 56 60 / 0.95);
+  --dock-surface-bottom: rgb(28 29 32 / 0.97);
+  --dock-surface-edge: rgb(255 255 255 / 0.12);
+  --dock-surface-shine: rgb(255 255 255 / 0.12);
+}
+
+/* Р§С‘СЂРЅР°СЏ OLED: true black, pixels off; only text and lines light up. */
+:root[data-palette="oled"],
+[data-palette="oled"] {
+  --glass-canvas: #000000;
+  --glass-sidebar-top: #1c1c1e;
+  --glass-sidebar-mid: #0b0b0c;
+  --glass-sidebar-bottom: #000000;
+  --glass-blue-top: #2f80ff;
+  --glass-blue-bottom: #1a5fd6;
+  --glass-blue-glow: 0 8px 20px rgb(47 128 255 / 0.35);
+  --glass-pressed: #26324a;
+  --glass-tab: #0e0e10;
+  --glass-tab-ink: #ffffff;
+  --glass-rail-chip: #1a1a1c;
+  --glass-rail-chip-hover: #242426;
+  --glass-rail-ink: #d6d6d8;
+  --glass-rail-faint: #6e6e73;
+  --glass-card: rgb(255 255 255 / 0.04);
+  --glass-card-border: rgb(255 255 255 / 0.08);
+  --glass-card-shadow: none;
+  --glass-field: rgb(255 255 255 / 0.06);
+  --glass-field-hover: rgb(255 255 255 / 0.1);
+  --glass-chip-selected: #ffffff;
+  --glass-chip-selected-ink: #000000;
+  --glass-text: #ffffff;
+  --glass-text-muted: rgb(255 255 255 / 0.64);
+  --glass-text-faint: rgb(255 255 255 / 0.4);
+  --glass-frame-shadow: 0 24px 60px rgb(0 0 0 / 0.6);
+  --surface-card: #0a0a0a;
+  --surface-raised: #111111;
+  --surface-material: rgb(0 0 0 / 0.9);
+  --surface-material-on-backdrop: rgb(0 0 0 / 0.5);
+  --surface-material-opaque: rgb(6 6 7 / 0.98);
+  --text-primary: #ffffff;
+  --text-secondary: #c7c7cc;
+  --text-tertiary: #7c7c80;
+  --accent: #2997ff;
+  --focus-ring: #2997ff;
+  --arc-hairline: rgb(255 255 255 / 0.12);
+  --arc-hover-fill: rgb(255 255 255 / 0.1);
+  --arc-active-fill: rgb(255 255 255 / 0.08);
+  --arc-widget-tile: rgb(255 255 255 / 0.06);
+  --arc-widget-face-fill: rgb(255 255 255 / 0.07);
+  --dock-surface-top: rgb(14 14 15 / 0.98);
+  --dock-surface-bottom: rgb(0 0 0 / 0.99);
+  --dock-surface-edge: rgb(255 255 255 / 0.14);
+  --dock-surface-shine: rgb(255 255 255 / 0.1);
+}
+
+/* РЎСѓРјРµСЂРєРё: violet dusk. */
+:root[data-palette="dusk"],
+[data-palette="dusk"] {
+  --glass-canvas:
+    radial-gradient(1100px 700px at 80% -20%, rgb(150 96 230 / 0.35), transparent 60%),
+    radial-gradient(900px 700px at -20% 120%, rgb(110 60 200 / 0.25), transparent 60%), #0f0a1c;
+  --glass-sidebar-top: #8a5cf0;
+  --glass-sidebar-mid: #3b2577;
+  --glass-sidebar-bottom: #170f2e;
+  --glass-blue-top: #9b6bff;
+  --glass-blue-bottom: #7442e0;
+  --glass-blue-glow: 0 8px 20px rgb(116 66 224 / 0.4);
+  --glass-pressed: #ece3ff;
+  --glass-tab-ink: #1a1030;
+  --glass-rail-chip: #f1edf9;
+  --glass-rail-chip-hover: #e6def5;
+  --glass-rail-ink: #43385a;
+  --glass-rail-faint: #a39bb5;
+  --glass-chip-selected-ink: #1a1030;
+  --glass-frame-shadow: 0 24px 60px rgb(14 6 32 / 0.5);
+  --surface-card: #1e1733;
+  --surface-raised: #251d3d;
+  --surface-material: rgb(30 22 52 / 0.85);
+  --surface-material-on-backdrop: rgb(30 22 52 / 0.4);
+  --surface-material-opaque: rgb(30 22 52 / 0.96);
+  --text-secondary: #d3cce6;
+  --text-tertiary: #8a82a0;
+  --accent: #a98bff;
+  --focus-ring: #a98bff;
+  --dock-surface-top: rgb(62 40 120 / 0.94);
+  --dock-surface-bottom: rgb(22 14 44 / 0.97);
+  --dock-surface-edge: rgb(255 255 255 / 0.12);
+  --dock-surface-shine: rgb(255 255 255 / 0.14);
 }
 
 /* Reduced motion: durations collapse, opacity changes remain (E5). */
@@ -218,12 +651,83 @@
   --arc-dur-fast: 0ms;
   --arc-dur-base: 0ms;
   --arc-dur-slow: 0ms;
+  --arc-dur-spring: 0ms;
+  --arc-dur-bounce: 0ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --arc-dur-fast: 0ms;
     --arc-dur-base: 0ms;
+    --arc-dur-spring: 0ms;
+    --arc-dur-bounce: 0ms;
     --arc-dur-slow: 0ms;
   }
+}
+
+/* ---- E19: ARC Noir — the look of ARC Studio --------------------------------------
+ * Monochrome, with film grain, large light display type and pill buttons.
+ * Each theme sets only its page colour (--noir-bg); everything else is mixed
+ * from it and the theme's text colour, so painted previews follow too. */
+:root {
+  --noir-bg: #f4f4f1;
+  --noir-grain-opacity: 0.07;
+  --noir-pattern-opacity: 0.06;
+  --noir-display-size: clamp(46px, 6.4vw, 92px);
+  --noir-display-weight: 250;
+  --noir-display-tracking: -0.045em;
+  --noir-title-size: 26px;
+  --noir-title-weight: 350;
+  --noir-eyebrow-size: 11px;
+  --noir-eyebrow-tracking: 0.2em;
+  --noir-top-height: 60px;
+  --noir-page-max: 1120px;
+  --noir-radius-xl: 30px;
+  --noir-radius-lg: 22px;
+  --noir-radius-md: 14px;
+  --noir-radius-sm: 10px;
+  --noir-pill-height: 36px;
+  --noir-scene-height: 300px;
+  --noir-warn: #e0a43a;
+  --noir-ok: #59c48b;
+  --noir-loop: 6s;
+  --noir-slide: 5600ms;
+}
+
+:root[data-theme="dark"] {
+  --noir-bg: #0b0e18;
+  --noir-grain-opacity: 0.09;
+}
+
+:root[data-palette="beige"] { --noir-bg: #efe6d8; }
+:root[data-palette="frost"] { --noir-bg: #e8eff5; }
+:root[data-palette="graphite"] { --noir-bg: #111213; }
+:root[data-palette="oled"] { --noir-bg: #000000; }
+:root[data-palette="dusk"] { --noir-bg: #110d1b; }
+
+[data-palette="light"] { --noir-bg: #f4f4f1; }
+[data-palette="dark"] { --noir-bg: #0b0e18; }
+[data-palette="beige"] { --noir-bg: #efe6d8; }
+[data-palette="frost"] { --noir-bg: #e8eff5; }
+[data-palette="graphite"] { --noir-bg: #111213; }
+[data-palette="oled"] { --noir-bg: #000000; }
+[data-palette="dusk"] { --noir-bg: #110d1b; }
+
+:root,
+[data-palette] {
+  --noir-ink: var(--glass-text);
+  --noir-muted: var(--glass-text-muted);
+  --noir-faint: var(--glass-text-faint);
+  --noir-panel: color-mix(in oklab, var(--noir-ink) 4%, var(--noir-bg));
+  --noir-panel-2: color-mix(in oklab, var(--noir-ink) 7%, var(--noir-bg));
+  --noir-panel-3: color-mix(in oklab, var(--noir-ink) 12%, var(--noir-bg));
+  --noir-line: color-mix(in oklab, var(--noir-ink) 11%, transparent);
+  --noir-line-strong: color-mix(in oklab, var(--noir-ink) 24%, transparent);
+  --noir-screen: color-mix(in oklab, var(--noir-ink) 82%, var(--noir-bg));
+  --noir-screen-2: color-mix(in oklab, var(--noir-ink) 66%, var(--noir-bg));
+  --noir-on-screen: color-mix(in oklab, var(--noir-bg) 88%, var(--noir-ink));
+  --noir-solid: color-mix(in oklab, var(--noir-ink) 90%, var(--noir-bg));
+  --noir-solid-ink: var(--noir-bg);
+  --noir-glow: color-mix(in oklab, var(--noir-ink) 9%, transparent);
+  --noir-shadow: 0 30px 80px color-mix(in oklab, #000 28%, transparent);
 }

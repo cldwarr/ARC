@@ -12,6 +12,17 @@
       <div class="tooltip" role="tooltip" id="dock-tooltip" hidden></div>
       <div class="menu" role="menu" id="dock-menu" hidden></div>
       <nav class="dock" aria-label="ARC Dock" hidden>
+        <!-- The Dock body: drawn as one shape so its top edge can rise like water under magnified icons (E15). -->
+        <svg class="dock-surface" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="dock-fill" x1="0" y1="0" x2="0" y2="1">
+              <stop class="dock-stop-shine" offset="0" />
+              <stop class="dock-stop-top" offset="0.04" />
+              <stop class="dock-stop-bottom" offset="1" />
+            </linearGradient>
+          </defs>
+          <path />
+        </svg>
         <button class="dock-item dock-start" type="button" aria-label="Пуск" data-tooltip="Пуск">
           <!-- Original ARC mark (see assets/arc-icon.svg). -->
           <svg class="dock-glyph" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
@@ -25,12 +36,14 @@
         <div class="dock-widgets" role="group" aria-label="Виджеты"></div>
         <!-- ARC Tray, variant A: own indicators; the Windows tray stays in Explorer. -->
         <div class="dock-system" role="group" aria-label="Система">
+          <!-- ARC Tray, variant B (ADR-0017): app icons shown in the Dock. -->
+          <div class="dock-tray-icons" role="group" aria-label="Значки приложений"></div>
           <button class="dock-sys dock-tray" type="button" aria-label="Показать скрытые значки" data-tooltip="Показать скрытые значки">
             <svg class="sys-glyph" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
               <path d="M6 12.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <button class="dock-sys dock-status" type="button" aria-label="Быстрые настройки">
+          <button class="dock-sys dock-status" type="button" aria-label="Сеть и звук">
             <span class="sys-part sys-network" data-tooltip="">
               <svg class="sys-glyph" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                 <g class="n-wifi">

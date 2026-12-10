@@ -24,6 +24,7 @@ export default defineConfig({
         studio: here("./frontend/studio.html"),
         dock: here("./frontend/dock.html"),
         preview: here("./frontend/preview.html"),
+        panel: here("./frontend/panel.html"),
       },
     },
   },

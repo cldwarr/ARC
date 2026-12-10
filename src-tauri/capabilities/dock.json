@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "dock",
-  "description": "ARC Dock windows (one per monitor): their state and layout, the taskbar (activate, minimize, close windows, launch apps), Start, their own pins, and the system indicators (volume, Windows quick settings and notifications), ARC Widgets data and the widget commands their manifests allow. Cannot change other settings.",
+  "description": "ARC Dock windows (one per monitor): their state and layout, the taskbar (activate, minimize, close windows, launch apps), Start, their own pins, and the system indicators (volume, Windows quick settings and notifications), ARC Widgets data and the widget commands their manifests allow, pinning dropped programs and shortcuts, arranging its widgets (add, move, size, settings, remove) and opening ARC Studio. Cannot change other settings.",
   "windows": ["dock-*"],
   "permissions": [
     "core:event:default",
@@ -16,6 +16,8 @@
     "allow-taskbar-launch",
     "allow-taskbar-close",
     "allow-taskbar-end-task",
+    "allow-panel-toggle",
+    "allow-panels-dismiss",
     "allow-preview-show",
     "allow-preview-leave",
     "allow-taskbar-pin",
@@ -27,6 +29,15 @@
     "allow-system-set-muted",
     "allow-open-system-surface",
     "allow-get-widgets",
-    "allow-widget-command"
+    "allow-widget-command",
+    "allow-dock-pin-paths",
+    "allow-open-studio",
+    "allow-set-widget-size",
+    "allow-set-widget-setting",
+    "allow-widget-add",
+    "allow-widget-move",
+    "allow-widget-remove",
+    "allow-tray-state",
+    "allow-tray-click"
   ]
 }

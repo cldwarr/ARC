@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-onboarded"
+description = "Enables the set_onboarded command without any pre-configured scope."
+commands.allow = ["set_onboarded"]
+
+[[permission]]
+identifier = "deny-set-onboarded"
+description = "Denies the set_onboarded command without any pre-configured scope."
+commands.deny = ["set_onboarded"]

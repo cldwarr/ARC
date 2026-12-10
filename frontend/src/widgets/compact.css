@@ -1,0 +1,393 @@
+/*
+ * ARC Widgets: compact views (Phase 6, E10, E14). Shared by ARC Dock and the
+ * live previews in ARC Studio's gallery. Values come only from tokens.css.
+ */
+
+/* E14: a widget takes 1, 2 or 3 Dock cells (1×1, 2×1, 3×1), like apps. */
+.widget {
+  --cells: 1;
+  flex: none;
+  width: calc(var(--cells) * var(--arc-dock-cell-size) + (var(--cells) - 1) * var(--arc-dock-gap));
+  height: var(--arc-dock-cell-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--arc-dock-item-radius);
+  background: var(--arc-widget-tile);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.widget[data-size="m"] {
+  --cells: 2;
+}
+
+.widget[data-size="l"] {
+  --cells: 3;
+}
+
+.widget[hidden] {
+  display: none;
+}
+
+
+.widget-lines {
+  display: grid;
+  align-content: center;
+  padding: 0 var(--spacing-xs);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.widget-value {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-strong-weight);
+  letter-spacing: var(--type-caption-tracking);
+}
+
+.widget-label {
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-tracking);
+  color: var(--text-tertiary);
+}
+
+.widget-clock {
+  justify-items: center;
+}
+
+/* System Monitor: name, a thin bar, the value. */
+.widget-meters {
+  gap: 3px;
+}
+
+.meter {
+  display: grid;
+  grid-template-columns: var(--arc-widget-meter-name) minmax(0, 1fr) var(--arc-widget-meter-value);
+  align-items: center;
+  gap: var(--spacing-xxs);
+  font-size: var(--type-fine-print-size);
+  letter-spacing: var(--type-fine-print-tracking);
+}
+
+.meter[hidden] {
+  display: none;
+}
+
+.meter-name {
+  color: var(--text-tertiary);
+}
+
+.meter-value {
+  text-align: end;
+  font-weight: var(--type-caption-strong-weight);
+}
+
+.meter-track {
+  height: var(--arc-widget-meter-height);
+  border-radius: var(--rounded-pill);
+  background: var(--arc-hairline);
+  overflow: hidden;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform var(--arc-dur-base) var(--arc-ease-standard);
+}
+
+.widget-meters[data-state="paused"] .meter-fill,
+.widget-meters[data-state="restarting"],
+.widget-meters[data-state="failed"] {
+  opacity: 0.5;
+}
+
+/* Music: title and artist (3×1), then the buttons. */
+.widget-media {
+  gap: var(--arc-widget-inner-gap);
+}
+
+.media-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 0 0 var(--spacing-xxs);
+}
+
+.media-idle {
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+}
+
+.media-idle[hidden] {
+  display: none;
+}
+
+.widget-media[data-size="l"][data-idle="true"] {
+  justify-content: flex-start;
+  padding-inline-start: var(--spacing-xs);
+}
+
+/* The next track: its name rises in on the spring instead of jumping. */
+.media-text.is-swapping {
+  animation: media-swap var(--arc-dur-spring) var(--arc-ease-spring) both;
+}
+
+@keyframes media-swap {
+  from {
+    opacity: 0;
+    translate: 0 var(--arc-media-swap-rise);
+  }
+}
+
+:root[data-reduce-motion="true"] .media-text.is-swapping {
+  animation: none;
+}
+
+.media-text[hidden],
+.widget-button[hidden] {
+  display: none;
+}
+
+.media-title,
+.media-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.widget-button {
+  flex: none;
+  width: var(--arc-widget-button);
+  height: var(--arc-widget-button);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--arc-menu-item-radius);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: default;
+  transition:
+    transform var(--arc-dur-fast) var(--arc-ease-standard),
+    background-color var(--arc-dur-fast) var(--arc-ease-standard);
+}
+
+.widget-button:hover:not(:disabled) {
+  background: var(--arc-hover-fill);
+}
+
+.widget-button:active:not(:disabled) {
+  transform: scale(var(--arc-press-scale));
+}
+
+.widget-button:disabled {
+  color: var(--text-tertiary);
+}
+
+.widget-button:focus-visible {
+  outline: var(--arc-focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.widget-button.is-failed .widget-glyph {
+  animation: dock-failed var(--arc-dur-slow) var(--arc-ease-standard) 2;
+}
+
+.widget-glyph {
+  width: var(--arc-widget-glyph);
+  height: var(--arc-widget-glyph);
+  pointer-events: none;
+}
+
+.widget.is-failed {
+  color: var(--text-tertiary);
+}
+
+.widget-failed {
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-strong-weight);
+}
+
+
+/* ---- E14: widget tiles ---------------------------------------------------- */
+
+/* The view fills its cells; content is laid out per size. */
+.widget-tile {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--arc-widget-inner-gap);
+  padding: 0 var(--arc-widget-inner-pad);
+}
+
+.widget-tile .widget-lines {
+  min-width: 0;
+  padding: 0;
+}
+
+.widget-tile .widget-value,
+.widget-tile .widget-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.widget-lines[hidden] {
+  display: none;
+}
+
+/* Clock: the face, then the time and the city. */
+.clock-face {
+  flex: none;
+  width: var(--arc-widget-face);
+  height: var(--arc-widget-face);
+}
+
+.widget-clock[data-face="digital"] .clock-face {
+  display: none;
+}
+
+.widget-clock-lines {
+  flex: 1 1 auto;
+}
+
+.widget-clock[data-size="s"] .widget-clock-lines {
+  flex: none;
+  justify-items: center;
+}
+
+.widget-clock[data-size="s"] .widget-label {
+  max-width: calc(var(--arc-dock-cell-size) - 2 * var(--arc-widget-inner-pad));
+}
+
+.face-rim {
+  fill: var(--arc-widget-face-fill);
+  stroke: var(--arc-hairline);
+  stroke-width: 1;
+}
+
+.face-mark {
+  stroke: var(--text-tertiary);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.face-hour,
+.face-minute {
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.face-hour {
+  stroke-width: 2;
+}
+
+.face-minute {
+  stroke-width: 1.4;
+}
+
+.face-pin {
+  fill: currentColor;
+}
+
+/* System Monitor, rings: one per metric, the number inside, the name below. */
+.widget-gauges {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  min-width: 0;
+}
+
+.widget-gauges[hidden],
+.widget-meters[hidden],
+.gauge[hidden] {
+  display: none;
+}
+
+.gauge {
+  display: grid;
+  justify-items: center;
+  gap: var(--arc-widget-gauge-gap);
+}
+
+.gauge-dial {
+  position: relative;
+  width: var(--arc-widget-ring);
+  height: var(--arc-widget-ring);
+  display: grid;
+  place-items: center;
+}
+
+.gauge-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+}
+
+.gauge-track {
+  fill: none;
+  stroke: var(--arc-hairline);
+  stroke-width: var(--arc-widget-ring-stroke);
+}
+
+.gauge-fill {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--arc-widget-ring-stroke);
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--arc-dur-base) var(--arc-ease-standard);
+}
+
+.gauge-value {
+  position: relative;
+  font-size: var(--arc-widget-ring-text);
+  font-weight: var(--type-caption-strong-weight);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.gauge-name {
+  font-size: var(--arc-widget-ring-text);
+  line-height: 1;
+  color: var(--text-tertiary);
+}
+
+/* At 90 % and above the number gets heavier, not coloured (single accent rule). */
+.gauge[data-high="true"] .gauge-value,
+.meter[data-high="true"] .meter-value {
+  font-weight: var(--arc-widget-high-weight);
+}
+
+.widget-monitor[data-state="paused"] .gauge-fill,
+.widget-monitor[data-state="restarting"],
+.widget-monitor[data-state="failed"] {
+  opacity: 0.5;
+}
+
+/* Bars: rows of name, bar and value; one row per cell. */
+.widget-monitor .widget-meters {
+  flex: 1 1 auto;
+  gap: var(--arc-widget-meter-gap);
+}
+
+.widget-monitor[data-size="s"] .meter {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.widget-monitor[data-size="s"] .meter-track {
+  width: 100%;
+}
+
+:root[data-reduce-motion="true"] .gauge-fill {
+  transition: none;
+}

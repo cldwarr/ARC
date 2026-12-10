@@ -8,12 +8,13 @@ use crate::state::AppState;
 
 pub const LABEL: &str = "studio";
 
+/// ARC Studio's pages (`frontend/src/studio/nav.ts`), for navigation requests.
+pub const PAGES: &[&str] = &["home", "taskbar", "dock", "widgets", "appearance", "system"];
+
 fn native_theme(theme: ThemePreference) -> Option<Theme> {
-    match theme {
-        ThemePreference::System => None,
-        ThemePreference::Light => Some(Theme::Light),
-        ThemePreference::Dark => Some(Theme::Dark),
-    }
+    theme
+        .is_dark()
+        .map(|dark| if dark { Theme::Dark } else { Theme::Light })
 }
 
 /// Focuses ARC Studio, creating it if needed.
@@ -26,10 +27,14 @@ pub fn show(app: &AppHandle) {
     }
 
     let theme = app.state::<AppState>().config().appearance.theme;
+    // Frameless (ARC Glass, E13): the page draws its own header, drag area
+    // and window buttons. Windows 11 keeps the rounded corners and shadow.
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("studio.html".into()))
         .title("ARC Studio")
-        .inner_size(880.0, 620.0)
-        .min_inner_size(640.0, 480.0)
+        .inner_size(1120.0, 780.0)
+        .min_inner_size(820.0, 600.0)
+        .decorations(false)
+        .shadow(true)
         .center()
         .theme(native_theme(theme))
         .additional_browser_args(crate::webview::browser_args())

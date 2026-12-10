@@ -2,9 +2,19 @@
 import type { AppearanceConfig } from "./AppearanceConfig";
 import type { DockConfig } from "./DockConfig";
 import type { TaskbarConfig } from "./TaskbarConfig";
+import type { TrayConfig } from "./TrayConfig";
 import type { WidgetInstanceConfig } from "./WidgetInstanceConfig";
 
 export type ArcConfig = { schemaVersion: number, appearance: AppearanceConfig, dock: DockConfig, taskbar: TaskbarConfig, 
+/**
+ * ARC Tray (ADR-0017).
+ */
+tray: TrayConfig, 
+/**
+ * The first-run guide in ARC Studio was finished or skipped (E19).
+ * Absent in older configs: they see the guide once.
+ */
+onboarded: boolean, 
 /**
  * Widgets in ARC Dock, in order (between the apps and the system area).
  */

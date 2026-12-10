@@ -5,8 +5,8 @@
  * so placement set through `transform`, `left` or `top` is never disturbed.
  */
 
-export type Duration = "fast" | "base" | "slow";
-export type Easing = "standard" | "emphasized";
+export type Duration = "fast" | "base" | "slow" | "spring" | "bounce";
+export type Easing = "standard" | "emphasized" | "spring";
 
 function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();

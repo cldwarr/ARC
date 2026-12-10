@@ -21,6 +21,11 @@ pub struct ArcConfig {
     pub appearance: AppearanceConfig,
     pub dock: DockConfig,
     pub taskbar: TaskbarConfig,
+    /// ARC Tray (ADR-0017).
+    pub tray: TrayConfig,
+    /// The first-run guide in ARC Studio was finished or skipped (E19).
+    /// Absent in older configs: they see the guide once.
+    pub onboarded: bool,
     /// Widgets in ARC Dock, in order (between the apps and the system area).
     pub widgets: Vec<WidgetInstanceConfig>,
 }
@@ -32,6 +37,8 @@ impl Default for ArcConfig {
             appearance: AppearanceConfig::default(),
             dock: DockConfig::default(),
             taskbar: TaskbarConfig::default(),
+            tray: TrayConfig::default(),
+            onboarded: false,
             widgets: WidgetInstanceConfig::defaults(),
         }
     }
@@ -50,10 +57,32 @@ pub struct AppearanceConfig {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ThemePreference {
+    /// Light or Dark, following Windows.
     #[default]
     System,
     Light,
     Dark,
+    /// Warm sand and paper (light).
+    Beige,
+    /// Cool, icy blue-white (light).
+    Frost,
+    /// Neutral grey, no blue (dark).
+    Graphite,
+    /// True black for OLED screens (dark).
+    Oled,
+    /// Violet dusk (dark).
+    Dusk,
+}
+
+impl ThemePreference {
+    /// Whether the theme is dark; `None` for [`ThemePreference::System`].
+    pub const fn is_dark(self) -> Option<bool> {
+        match self {
+            Self::System => None,
+            Self::Light | Self::Beige | Self::Frost => Some(false),
+            Self::Dark | Self::Graphite | Self::Oled | Self::Dusk => Some(true),
+        }
+    }
 }
 
 /// ARC Dock geometry, in device-independent pixels (design extension E7).
@@ -75,6 +104,58 @@ pub struct DockConfig {
     /// Reserve screen space for the Dock (documented app bar), so maximized
     /// windows end above it instead of underneath.
     pub reserve_space: bool,
+    /// Icons grow under the pointer (design extension E15).
+    pub magnify: DockMagnify,
+}
+
+/// Hover magnification of ARC Dock icons, like an arc (E15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct DockMagnify {
+    pub enabled: bool,
+    /// How large the icon under the pointer grows.
+    pub size: MagnifySize,
+    /// How many neighbours grow with it (the width of the arc).
+    pub width: MagnifyWidth,
+    /// The Dock body rises under the magnified icons, like water.
+    pub water: bool,
+}
+
+impl Default for DockMagnify {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            size: MagnifySize::Medium,
+            width: MagnifyWidth::Normal,
+            water: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MagnifySize {
+    /// 1.3×
+    Small,
+    /// 1.6×
+    #[default]
+    Medium,
+    /// 1.9×
+    Large,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MagnifyWidth {
+    /// The icon and its closest neighbours.
+    Narrow,
+    #[default]
+    Normal,
+    /// A long, gentle arc.
+    Wide,
 }
 
 impl DockConfig {
@@ -93,6 +174,7 @@ impl Default for DockConfig {
             pinned: PinnedApp::defaults(),
             displays: DockDisplays::Primary,
             reserve_space: false,
+            magnify: DockMagnify::default(),
         }
     }
 }
@@ -190,6 +272,33 @@ pub enum DockAlignment {
 #[ts(export)]
 pub struct TaskbarConfig {
     pub replacement_level: ReplacementLevel,
+}
+
+/// ARC Tray, variant B: ARC hosts the notification area (ADR-0017).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct TrayConfig {
+    /// ARC receives app icons and shows them in ARC Dock. Explorer still gets
+    /// every message, so switching off (or ARC stopping) loses nothing.
+    pub host: bool,
+    /// Icons the user chose to show in ARC Dock (`TrayItem::pin_id`), in
+    /// addition to those Windows shows on the taskbar.
+    pub pinned: Vec<String>,
+}
+
+impl TrayConfig {
+    pub const MAX_PINNED: usize = 64;
+    pub const MAX_PIN_LEN: usize = 300;
+}
+
+impl Default for TrayConfig {
+    fn default() -> Self {
+        Self {
+            host: true,
+            pinned: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]

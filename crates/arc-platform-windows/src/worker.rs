@@ -9,7 +9,9 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+};
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
@@ -104,8 +106,18 @@ pub struct ComApartment {
 
 impl ComApartment {
     pub fn enter() -> Self {
+        Self::init(COINIT_APARTMENTTHREADED)
+    }
+
+    /// COM in the multithreaded apartment: for worker threads that block on
+    /// WinRT async operations (radios).
+    pub fn enter_mta() -> Self {
+        Self::init(COINIT_MULTITHREADED)
+    }
+
+    fn init(model: windows::Win32::System::Com::COINIT) -> Self {
         // SAFETY: initializes COM for this thread only; balanced in Drop.
-        let result = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let result = unsafe { CoInitializeEx(None, model) };
         if result.is_err() {
             tracing::error!(error = ?result, "COM initialization failed");
         }

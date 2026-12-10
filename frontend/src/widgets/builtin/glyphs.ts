@@ -2,7 +2,7 @@
 
 const NS = "http://www.w3.org/2000/svg";
 
-function svg(paths: ReadonlyArray<Record<string, string>>): SVGSVGElement {
+export function svg(paths: ReadonlyArray<Record<string, string>>): SVGSVGElement {
   const el = document.createElementNS(NS, "svg");
   el.setAttribute("viewBox", "0 0 20 20");
   el.setAttribute("aria-hidden", "true");
@@ -33,5 +33,34 @@ export const glyph = {
     svg([
       { d: "M16 5v10l-7-5z", fill: "currentColor" },
       { d: "M10 5v10l-7-5z", fill: "currentColor" },
+    ]),
+  /** Two beamed notes: Music while nothing plays. */
+  note: (): SVGSVGElement =>
+    svg([
+      {
+        d: "M8 14.5V5.5l8-1.5v9",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "1.5",
+        "stroke-linejoin": "round",
+      },
+      { tag: "ellipse", cx: "6", cy: "14.6", rx: "2.2", ry: "1.8", fill: "currentColor" },
+      { tag: "ellipse", cx: "14", cy: "13.1", rx: "2.2", ry: "1.8", fill: "currentColor" },
+    ]),
+  /** A pushpin, upright. */
+  pin: (): SVGSVGElement =>
+    svg([
+      {
+        d: "M7 3.5h6l-1 4.5 2.5 2.5v1.5h-9V10.5L8 8z",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "1.4",
+        "stroke-linejoin": "round",
+      },
+      { d: "M10 12v4.5", stroke: "currentColor", "stroke-width": "1.4", "stroke-linecap": "round" },
+    ]),
+  close: (): SVGSVGElement =>
+    svg([
+      { d: "M5.5 5.5l9 9M14.5 5.5l-9 9", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round" },
     ]),
 };
